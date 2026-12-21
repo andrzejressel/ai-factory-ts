@@ -7,7 +7,7 @@
   "scripts": {
     "build": "tsc",
     "test:watch": "vitest",
-    "test": "vitest run"
+    "test": "vitest run",
   },
   "dependencies": {
     "@langchain/core": "^1.5.6",

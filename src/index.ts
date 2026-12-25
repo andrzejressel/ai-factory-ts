@@ -91,7 +91,9 @@ const userMessage = await new Promise<string>((resolve) => {
 });
 
 console.log("Creating sandbox...");
-const sandbox = await DockerSandboxSandbox.create()
+const sandbox = await DockerSandboxSandbox.create({
+    kit: "docker.io/lohn/sbx-kit-nodejs:1.0.1"
+});
 console.log("Sandbox created. Starting agent...");
 
 try {

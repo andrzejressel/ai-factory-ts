@@ -16,9 +16,13 @@ export class DockerSandboxSandbox extends BaseSandbox {
         this.#isRunning = true;
     }
     
-    static async create(): Promise<DockerSandboxSandbox> {
+    static async create(options?: {kit?: string}): Promise<DockerSandboxSandbox> {
         const id = uuidv7();
-        const process = spawn("sbx", ['create', 'sbx/shell', '--no-input', '--debug', '--name', id]);
+        const args = ['create', 'sbx/shell', '--no-input', '--debug', '--name', id];
+        if (options?.kit) {
+            args.push('--kit', options.kit);
+        }
+        const process = spawn("sbx", args);
         const [code] = await once(process, 'exit');
         if (code !== 0) {
             throw new Error(`Failed to create sandbox with id ${id}. Exit code: ${code}`);

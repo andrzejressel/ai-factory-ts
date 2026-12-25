@@ -51,7 +51,14 @@ async function generateCommitInformation(model: BaseLanguageModel, gitDiff: stri
             },
         ],
     });
+    
+    console.log("Generated commit information:", result.structuredResponse)
 
+    if (result.structuredResponse === undefined) {
+        console.error("Messages from agent:", result.messages);
+        throw new Error("Failed to generate commit information. The structured response is undefined.");
+    }
+    
     return result.structuredResponse
 }
 
@@ -60,13 +67,24 @@ const sandbox = await DockerSandboxSandbox.create()
 console.log("Sandbox created. Starting agent...");
 
 try {
+
+    // const llmWithCustomURL = new ChatOpenAI({
+    //     model: "gpt-oss:20b",
+    //     configuration: {
+    //         apiKey: "ollama",
+    //         baseURL: "http://localhost:11434/v1/",
+    //     },
+    // });
     
     const llmWithCustomURL = new ChatOpenAI({
-        model: "gpt-oss:20b",
+        model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
+        temperature: 1,
+        topP: 0.95,
+        maxCompletionTokens: 16384,
         configuration: {
-            apiKey: "ollama",
-            baseURL: "http://localhost:11434/v1/",
-        },
+            apiKey: process.env["NVIDIA_API_KEY"] || (() => { throw new Error("NVIDIA_API_KEY environment variable is not set"); })(),
+            baseURL: "https://integrate.api.nvidia.com/v1",
+        }
     });
 
     const agent = createDeepAgent({

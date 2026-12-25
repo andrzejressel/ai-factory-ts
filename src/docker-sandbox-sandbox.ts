@@ -65,6 +65,7 @@ export class DockerSandboxSandbox extends BaseSandbox {
             });
 
             process.on('error', (err) => {
+                console.error(`Failed to execute command [${command}] in sandbox [${this.id}]:`, err);
                 reject(err);
             });
         });
@@ -74,99 +75,112 @@ export class DockerSandboxSandbox extends BaseSandbox {
     }
 
     async downloadFiles(paths: string[]): Promise<FileDownloadResponse[]> {
-        const results: FileDownloadResponse[] = [];
+        try {
+            const results: FileDownloadResponse[] = [];
 
-        for (const path of paths) {
-            if (!path || path.includes('\0')) {
-                results.push({ path, content: null, error: "invalid_path" });
-                continue;
-            }
-            const p = shQuote(path);
+            for (const path of paths) {
+                if (!path || path.includes('\0')) {
+                    results.push({path, content: null, error: "invalid_path"});
+                    continue;
+                }
+                const p = shQuote(path);
 
-            // Check existence/type and get size in one call.
-            const stat = await this.execute(
-                `if [ ! -e ${p} ]; then exit 44; ` +
-                `elif [ -d ${p} ]; then exit 45; ` +
-                `elif [ ! -r ${p} ]; then exit 46; ` +
-                `else wc -c < ${p}; fi`
-            );
-            if (stat.exitCode !== 0) {
-                results.push({
-                    path,
-                    content: null,
-                    error:
-                        stat.exitCode === 44 ? "file_not_found" :
-                            stat.exitCode === 45 ? "is_directory" : "permission_denied",
-                });
-                continue;
-            }
-
-            const size = parseInt(stat.output.trim(), 10);
-            const parts: Buffer[] = [];
-            let failed = false;
-
-            for (let offset = 0; offset < size; offset += DOWNLOAD_CHUNK_BYTES) {
-                const res = await this.execute(
-                    `tail -c +${offset + 1} ${p} | head -c ${DOWNLOAD_CHUNK_BYTES} | base64 | tr -d '\\n'`
+                // Check existence/type and get size in one call.
+                const stat = await this.execute(
+                    `if [ ! -e ${p} ]; then exit 44; ` +
+                    `elif [ -d ${p} ]; then exit 45; ` +
+                    `elif [ ! -r ${p} ]; then exit 46; ` +
+                    `else wc -c < ${p}; fi`
                 );
-                if (res.exitCode !== 0) { failed = true; break; }
-                parts.push(Buffer.from(res.output.trim(), 'base64'));
-            }
+                if (stat.exitCode !== 0) {
+                    results.push({
+                        path,
+                        content: null,
+                        error:
+                            stat.exitCode === 44 ? "file_not_found" :
+                                stat.exitCode === 45 ? "is_directory" : "permission_denied",
+                    });
+                    continue;
+                }
 
-            const content = Buffer.concat(parts);
-            if (failed || content.length !== size) {
-                console.error(`download of ${path} failed: expected ${size} bytes, got ${content.length}`);
-                results.push({ path, content: null, error: "permission_denied" });
-            } else {
-                results.push({ path, content: new Uint8Array(content), error: null });
+                const size = parseInt(stat.output.trim(), 10);
+                const parts: Buffer[] = [];
+                let failed = false;
+
+                for (let offset = 0; offset < size; offset += DOWNLOAD_CHUNK_BYTES) {
+                    const res = await this.execute(
+                        `tail -c +${offset + 1} ${p} | head -c ${DOWNLOAD_CHUNK_BYTES} | base64 | tr -d '\\n'`
+                    );
+                    if (res.exitCode !== 0) {
+                        failed = true;
+                        break;
+                    }
+                    parts.push(Buffer.from(res.output.trim(), 'base64'));
+                }
+
+                const content = Buffer.concat(parts);
+                if (failed || content.length !== size) {
+                    console.error(`download of ${path} failed: expected ${size} bytes, got ${content.length}`);
+                    results.push({path, content: null, error: "permission_denied"});
+                } else {
+                    results.push({path, content: new Uint8Array(content), error: null});
+                }
             }
+            return results;
+        } catch (e) {
+            console.error(`downloadFiles failed: ${e}`);
+            throw e;
         }
-        return results;
     }
 
     async uploadFiles(files: Array<[string, Uint8Array]>): Promise<FileUploadResponse[]> {
-        const results: FileUploadResponse[] = [];
+        try {
+            const results: FileUploadResponse[] = [];
 
-        for (const [path, content] of files) {
-            if (!path || path.includes('\0')) {
-                results.push({ path, error: "invalid_path" });
-                continue;
-            }
-            const p = shQuote(path);
-
-            const init = await this.execute(
-                `if [ -d ${p} ]; then exit 45; fi; mkdir -p "$(dirname ${p})" && : > ${p}`
-            );
-            if (init.exitCode !== 0) {
-                results.push({ path, error: init.exitCode === 45 ? "is_directory" : "permission_denied" });
-                continue;
-            }
-
-            const b64 = Buffer.from(content).toString('base64');
-            let ok = true;
-
-            for (let i = 0; i < b64.length; i += UPLOAD_CHUNK_CHARS) {
-                const chunk = b64.slice(i, i + UPLOAD_CHUNK_CHARS);
-                const res = await this.execute(`printf '%s' '${chunk}' | base64 -d >> ${p}`);
-                if (res.exitCode !== 0) {
-                    console.error(`upload chunk failed for ${path}: ${res.output}`);
-                    ok = false;
-                    break;
+            for (const [path, content] of files) {
+                if (!path || path.includes('\0')) {
+                    results.push({path, error: "invalid_path"});
+                    continue;
                 }
-            }
+                const p = shQuote(path);
 
-            // Verify the size on disk matches what we sent.
-            if (ok) {
-                const check = await this.execute(`wc -c < ${p}`);
-                if (parseInt(check.output.trim(), 10) !== content.length) {
-                    console.error(`size mismatch for ${path}: sent ${content.length}, got ${check.output.trim()}`);
-                    ok = false;
+                const init = await this.execute(
+                    `if [ -d ${p} ]; then exit 45; fi; mkdir -p "$(dirname ${p})" && : > ${p}`
+                );
+                if (init.exitCode !== 0) {
+                    results.push({path, error: init.exitCode === 45 ? "is_directory" : "permission_denied"});
+                    continue;
                 }
-            }
 
-            results.push({ path, error: ok ? null : "permission_denied" });
+                const b64 = Buffer.from(content).toString('base64');
+                let ok = true;
+
+                for (let i = 0; i < b64.length; i += UPLOAD_CHUNK_CHARS) {
+                    const chunk = b64.slice(i, i + UPLOAD_CHUNK_CHARS);
+                    const res = await this.execute(`printf '%s' '${chunk}' | base64 -d >> ${p}`);
+                    if (res.exitCode !== 0) {
+                        console.error(`upload chunk failed for ${path}: ${res.output}`);
+                        ok = false;
+                        break;
+                    }
+                }
+
+                // Verify the size on disk matches what we sent.
+                if (ok) {
+                    const check = await this.execute(`wc -c < ${p}`);
+                    if (parseInt(check.output.trim(), 10) !== content.length) {
+                        console.error(`size mismatch for ${path}: sent ${content.length}, got ${check.output.trim()}`);
+                        ok = false;
+                    }
+                }
+
+                results.push({path, error: ok ? null : "permission_denied"});
+            }
+            return results;
+        } catch (e) {
+            console.error(`uploadFiles failed: ${e}`);
+            throw e;
         }
-        return results;
     }
     
 }

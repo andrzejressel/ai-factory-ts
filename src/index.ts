@@ -63,6 +63,18 @@ async function generateCommitInformation(model: BaseLanguageModel, gitDiff: stri
     return result.structuredResponse
 }
 
+console.log("Obtaining user message...");
+const userMessage = await new Promise<string>((resolve) => {
+    const rl = readline.createInterface({
+        input: process.stdin,
+        output: process.stdout,
+    });
+    rl.question("Enter your message: ", (answer) => {
+        rl.close();
+        resolve(answer);
+    });
+});
+
 console.log("Creating sandbox...");
 const sandbox = await DockerSandboxSandbox.create()
 console.log("Sandbox created. Starting agent...");
@@ -110,17 +122,6 @@ try {
     //         content: "Modify the vitest.config.ts and packages.json, so the '*.int.test.ts' are run as integration tests, and the rest are run as unit tests. Default npm test command should run unit tests, and npm run test:integration should run integration tests."
     //     }],
     // });
-
-    const userMessage = await new Promise<string>((resolve) => {
-        const rl = readline.createInterface({
-            input: process.stdin,
-            output: process.stdout,
-        });
-        rl.question("Enter your message: ", (answer) => {
-            rl.close();
-            resolve(answer);
-        });
-    });
 
     console.log("Invoking agent with user-provided message...");
     

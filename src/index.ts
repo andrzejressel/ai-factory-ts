@@ -200,6 +200,13 @@ try {
 
     await createPullRequest(branchName, commitTitle, commitMessage, userMessage);
 
+} catch (error) {
+    console.error("=== WORKFLOW FAILED ===");
+    console.error(error);
+    console.error("\n=== DEBUG: The prompt that was used ===");
+    console.error(userMessage);
+    console.error("=== END DEBUG ===\n");
+    throw error;
 } finally {
     await sandbox.close();
 }

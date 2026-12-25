@@ -1,6 +1,7 @@
 import {createDeepAgent} from "deepagents";
 import {DockerSandboxSandbox} from "./docker-sandbox-sandbox.ts";
 import {ChatOpenAI} from "@langchain/openai";
+import {Octokit} from "octokit";
 
 import * as z from "zod";
 import {createAgent, toolStrategy} from "langchain";
@@ -55,6 +56,53 @@ async function generateCommitInformation(model: BaseLanguageModel, gitDiff: stri
     }
     
     return result.structuredResponse
+}
+
+/**
+ * Creates a pull request on GitHub that includes the original user prompt
+ * in the PR description so reviewers know what task the agent was asked to do.
+ */
+async function createPullRequest(
+    branchName: string,
+    commitTitle: string,
+    commitMessage: string,
+    originalPrompt: string
+): Promise<void> {
+    const repoOwner = "andrzejressel";
+    const repoName = "ai-factory-ts";
+    const baseBranch = "main";
+
+    const octokit = new Octokit({
+        auth: process.env["GITHUB_TOKEN"] || (() => { throw new Error("GITHUB_TOKEN environment variable is not set"); })(),
+    });
+
+    const prBody = [
+        `## Summary`,
+        ``,
+        commitMessage,
+        ``,
+        `## Original Prompt`,
+        ``,
+        `> ${originalPrompt.replace(/\n/g, "\n> ")}`,
+        ``,
+        `## Changes`,
+        ``,
+        `This pull request was created automatically by the headless coding agent based on the prompt above.`,
+        ``,
+        `Branch: \`${branchName}\``,
+        `Base: \`${baseBranch}\``,
+    ].join("\n");
+
+    const prResponse = await octokit.request("POST /repos/{owner}/{repo}/pulls", {
+        owner: repoOwner,
+        repo: repoName,
+        title: commitTitle,
+        head: branchName,
+        base: baseBranch,
+        body: prBody,
+    });
+
+    console.log("Pull request created:", prResponse.data.html_url);
 }
 
 console.log("Obtaining user message...");
@@ -149,6 +197,8 @@ try {
         console.error(`Output: ${commandResponse1.output}`);
         throw new Error(`Failed to commit changes. Exit code: ${commandResponse1.exitCode}`);
     }
+
+    await createPullRequest(branchName, commitTitle, commitMessage, userMessage);
 
 } finally {
     await sandbox.close();

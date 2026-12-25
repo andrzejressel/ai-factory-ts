@@ -5,6 +5,7 @@ import {ChatOpenAI} from "@langchain/openai";
 import * as z from "zod";
 import {createAgent, toolStrategy} from "langchain";
 import type {BaseLanguageModel} from "@langchain/core/language_models/base";
+import * as readline from "node:readline";
 
 // System prompt to steer the agent to be an expert researcher
 const researchInstructions = `You are a headless coding agent running in sandboxed environment. You have access to a filesystem and can execute shell commands. Your task is to perform research and gather information as requested by the user. You should use the filesystem to store any relevant data you find, and you can execute shell commands to interact with the system. Please ensure that you follow best practices for security and efficiency while performing your tasks. The code is stored in /home/agent/workspace/code directory`;
@@ -110,12 +111,16 @@ try {
     //     }],
     // });
 
-    const userMessage = process.argv.slice(2).join(" ");
-
-    if (!userMessage) {
-        console.error("Error: No message content provided. Please pass a message as an argument when running the command.");
-        process.exit(1);
-    }
+    const userMessage = await new Promise<string>((resolve) => {
+        const rl = readline.createInterface({
+            input: process.stdin,
+            output: process.stdout,
+        });
+        rl.question("Enter your message: ", (answer) => {
+            rl.close();
+            resolve(answer);
+        });
+    });
 
     console.log("Invoking agent with user-provided message...");
     

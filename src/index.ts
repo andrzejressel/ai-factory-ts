@@ -5,7 +5,8 @@ import {ChatOpenAI} from "@langchain/openai";
 import * as z from "zod";
 import {createAgent, toolStrategy} from "langchain";
 import type {BaseLanguageModel} from "@langchain/core/language_models/base";
-import * as readline from "node:readline";
+import Enquirer from "enquirer";
+import {shQuote} from "./utils.ts";
 import {getGitDiff} from "./git.ts";
 
 // System prompt to steer the agent to be an expert researcher
@@ -57,31 +58,15 @@ async function generateCommitInformation(model: BaseLanguageModel, gitDiff: stri
 }
 
 console.log("Obtaining user message...");
-const userMessage = await new Promise<string>((resolve) => {
-    const rl = readline.createInterface({
-        input: process.stdin,
-        output: process.stdout,
-    });
 
-    const lines: string[] = [];
-
-    console.log("Enter your message (type '.send' on a new line to submit, or Ctrl+C to cancel):");
-    console.log("Note: Shift+Enter is not distinguishable from Enter in standard terminals; use '.send' to submit.");
-
-    const promptLine = () => {
-        rl.question("> ", (answer) => {
-            if (answer === ".send") {
-                rl.close();
-                resolve(lines.join("\n"));
-            } else {
-                lines.push(answer);
-                promptLine();
-            }
-        });
-    };
-
-    promptLine();
+const response = await Enquirer.prompt({
+    type: "text",
+    name: "message",
+    message: "Enter your message (press Enter twice to submit, or Ctrl+C to cancel):",
+    multiline: true,
 });
+
+const userMessage = (response as { message: string }).message;
 
 console.log("Creating sandbox...");
 const sandbox = await DockerSandboxSandbox.create({
@@ -156,7 +141,9 @@ try {
     console.log("Generated commit message:", commitMessage);
     console.log("Generated branch name:", branchName);
 
-    const commandResponse1 = await sandbox.execute(`cd /home/agent/workspace/code && git checkout -b '${branchName}' && git add . && git commit -m '${commitTitle}\n\n${commitMessage}' && git push origin '${branchName}'`);
+    const commandResponse1 = await sandbox.execute(
+        `cd /home/agent/workspace/code && git checkout -b ${shQuote(branchName)} && git add . && git commit -m ${shQuote(commitTitle)} -m ${shQuote(commitMessage)} && git push origin ${shQuote(branchName)}`
+    );
     if (commandResponse1.exitCode !== 0) {
         console.error(`Failed to commit changes. Exit code: ${commandResponse1.exitCode}`);
         console.error(`Output: ${commandResponse1.output}`);

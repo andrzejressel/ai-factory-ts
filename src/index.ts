@@ -69,10 +69,25 @@ const userMessage = await new Promise<string>((resolve) => {
         input: process.stdin,
         output: process.stdout,
     });
-    rl.question("Enter your message: ", (answer) => {
-        rl.close();
-        resolve(answer);
-    });
+
+    const lines: string[] = [];
+
+    console.log("Enter your message (type '.send' on a new line to submit, or Ctrl+C to cancel):");
+    console.log("Note: Shift+Enter is not distinguishable from Enter in standard terminals; use '.send' to submit.");
+
+    const promptLine = () => {
+        rl.question("> ", (answer) => {
+            if (answer === ".send") {
+                rl.close();
+                resolve(lines.join("\n"));
+            } else {
+                lines.push(answer);
+                promptLine();
+            }
+        });
+    };
+
+    promptLine();
 });
 
 console.log("Creating sandbox...");

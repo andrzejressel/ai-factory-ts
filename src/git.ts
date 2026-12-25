@@ -1,7 +1,7 @@
-import type {ExecuteResponse} from "deepagents";
+import type { ExecuteResponse } from 'deepagents';
 
 export interface GitSandbox {
-    execute(command: string): Promise<ExecuteResponse> | ExecuteResponse;
+  execute(command: string): Promise<ExecuteResponse> | ExecuteResponse;
 }
 
 /**
@@ -13,23 +13,23 @@ export interface GitSandbox {
  * full set of changes to be committed.
  */
 export async function getGitDiff(
-    sandbox: GitSandbox,
-    workDir: string = "/home/agent/workspace/code"
+  sandbox: GitSandbox,
+  workDir: string = '/home/agent/workspace/code'
 ): Promise<string> {
-    const addResponse = await sandbox.execute(`cd ${workDir} && git add -A`);
-    const addResult = await addResponse;
-    if (addResult.exitCode !== 0) {
-        throw new Error(
-            `Failed to stage changes with 'git add -A'. Exit code: ${addResult.exitCode}\n${addResult.output}`
-        );
-    }
+  const addResponse = await sandbox.execute(`cd ${workDir} && git add -A`);
+  const addResult = await addResponse;
+  if (addResult.exitCode !== 0) {
+    throw new Error(
+      `Failed to stage changes with 'git add -A'. Exit code: ${addResult.exitCode}\n${addResult.output}`
+    );
+  }
 
-    const diffResponse = await sandbox.execute(`cd ${workDir} && git diff --cached`);
-    const diffResult = await diffResponse;
-    if (diffResult.exitCode !== 0) {
-        throw new Error(
-            `Failed to get git diff. Exit code: ${diffResult.exitCode}\n${diffResult.output}`
-        );
-    }
-    return diffResult.output;
+  const diffResponse = await sandbox.execute(`cd ${workDir} && git diff --cached`);
+  const diffResult = await diffResponse;
+  if (diffResult.exitCode !== 0) {
+    throw new Error(
+      `Failed to get git diff. Exit code: ${diffResult.exitCode}\n${diffResult.output}`
+    );
+  }
+  return diffResult.output;
 }

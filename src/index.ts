@@ -93,7 +93,7 @@ async function createPullRequest(
         `Base: \`${baseBranch}\``,
     ].join("\n");
 
-    const prResponse = await octokit.request("POST /repos/{owner}/{repo}/pulls", {
+    const prResponse = await octokit.rest.pulls.create({
         owner: repoOwner,
         repo: repoName,
         title: commitTitle,

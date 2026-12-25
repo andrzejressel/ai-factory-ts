@@ -6,6 +6,7 @@ import * as z from "zod";
 import {createAgent, toolStrategy} from "langchain";
 import type {BaseLanguageModel} from "@langchain/core/language_models/base";
 import * as readline from "node:readline";
+import {getGitDiff} from "./git.ts";
 
 // System prompt to steer the agent to be an expert researcher
 const researchInstructions = `You are a headless coding agent running in sandboxed environment. You have access to a filesystem and can execute shell commands. Your task is to perform research and gather information as requested by the user. You should use the filesystem to store any relevant data you find, and you can execute shell commands to interact with the system. Please ensure that you follow best practices for security and efficiency while performing your tasks. The code is stored in /home/agent/workspace/code directory`;
@@ -15,14 +16,6 @@ const researchInstructions = `You are a headless coding agent running in sandbox
 //     files: z.array(z.string()).describe("List of files in the root directory"),
 // });
 //
-
-async function getGitDiff(sandbox: DockerSandboxSandbox): Promise<string> {
-    const commandResponse = await sandbox.execute("cd /home/agent/workspace/code && git diff");
-    if (commandResponse.exitCode !== 0) {
-        throw new Error(`Failed to get git diff. Exit code: ${commandResponse.exitCode}`);
-    }
-    return commandResponse.output;
-}
 
 async function cloneRepository(sandbox: DockerSandboxSandbox, repoUrl: string, targetDir: string): Promise<void> {
     const commandResponse = await sandbox.execute(`git clone ${repoUrl} ${targetDir}`);

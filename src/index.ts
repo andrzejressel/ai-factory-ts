@@ -92,12 +92,19 @@ try {
     //     }],
     // });
 
-    console.log("Invoking agent to modify test configurations...");
+    const userMessage = process.argv.slice(2).join(" ");
+
+    if (!userMessage) {
+        console.error("Error: No message content provided. Please pass a message as an argument when running the command.");
+        process.exit(1);
+    }
+
+    console.log("Invoking agent with user-provided message...");
     
     for await (const chunk of await agent.stream({
         messages: [{
             role: "user",
-            content: "Modify the vitest.config.ts and packages.json, so the '*.int.test.ts' are run as integration tests, and the rest are run as unit tests. Default npm test command should run unit tests, and npm run test:integration should run integration tests."
+            content: userMessage,
         }],
     }, {
         streamMode: "updates"

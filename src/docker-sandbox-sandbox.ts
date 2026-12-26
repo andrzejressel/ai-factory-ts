@@ -96,18 +96,19 @@ export class DockerSandboxSandbox extends BaseSandbox {
     }
   }
 
-  execute(command: string): MaybePromise<ExecuteResponse> {
+  async execute(command: string): Promise<ExecuteResponse> {
     // Write the command to a temporary script file instead of passing it via sh -c,
     // which avoids code injection through the command string.
+    const uuid = uuidv7();
     const scriptDir = mkdtempSync(join(tmpdir(), 'sbx-exec-'));
     const scriptPath = join(scriptDir, 'command.sh');
     writeFileSync(scriptPath, command, { mode: 0o755 });
 
-    const remotePath = '/tmp/sbx-command.sh';
+    const remotePath = `/tmp/sbx-command-${uuid}.sh`;
     try {
-      this.copyToSandbox(scriptPath, remotePath);
+      await this.copyToSandbox(scriptPath, remotePath);
 
-      return this.runCommandInSandbox(['exec', '--no-input', this.id, remotePath]);
+      return this.runCommandInSandbox(['exec', '--no-input', this.id, '/bin/sh', remotePath]);
     } finally {
       unlinkSync(scriptPath);
       try {

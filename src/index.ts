@@ -26,7 +26,7 @@ async function cloneRepository(
 ): Promise<void> {
   const commandResponse = await sandbox.execute(`git clone ${repoUrl} ${targetDir}`);
   if (commandResponse.exitCode !== 0) {
-    throw new Error(`Failed to clone repository. Exit code: ${commandResponse.exitCode}`);
+    throw new Error(`Failed to clone repository. Exit code: ${commandResponse.exitCode}. Output: ${commandResponse.output}`);
   }
 }
 

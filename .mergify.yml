@@ -1,0 +1,19 @@
+merge_protections_settings:
+  auto_merge_conditions: true
+
+queue_rules:
+  - name: default
+    max_checks_retries: 3
+    merge_method: squash
+    commit_message_format:
+      title: pr-title
+      body: pr-body
+
+merge_protections:
+  - name: automatic merge for main when CI passes
+    if:
+      - base=main
+    success_conditions:
+      - or:
+          - label=ready-to-merge
+          - label=dependencies

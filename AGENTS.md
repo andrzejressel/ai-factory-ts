@@ -33,6 +33,8 @@ This runs `vitest run` and excludes integration test files (`*.int.test.ts`) per
 
 ### Integration tests
 
+Run on the host with `npm run test:integration`.
+
 **Integration tests are host-only and CANNOT be run in this sandbox.** The integration test file (`src/docker-sandbox-sandbox.int.test.ts`) requires:
 
 - A real Docker sandbox environment with the `sbx` CLI available

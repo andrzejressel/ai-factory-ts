@@ -15,6 +15,8 @@ This is a TypeScript project (`ai-factory-ts`) that provides a Docker-based sand
 | `src/index.ts`                           | Entry point — creates a Docker sandbox, runs an agent, commits changes                 |
 | `src/docker-sandbox-sandbox.ts`          | `DockerSandboxSandbox` class extending `BaseSandbox` — runs commands via the `sbx` CLI |
 | `src/utils.ts`                           | Small helpers (chunk sizes, shell quoting)                                             |
+| `src/git.ts`                             | `getGitDiff()` helper — stages all changes and returns the staged git diff             |
+| `src/git.test.ts`                        | Unit tests for `getGitDiff`                                                            |
 | `src/docker-sandbox-sandbox.int.test.ts` | Integration tests using `@langchain/sandbox-standard-tests`                            |
 | `vitest.config.ts`                       | Vitest config — excludes `*.int.test.ts` from default runs                             |
 | `package.json`                           | Scripts and dependencies                                                               |
@@ -48,6 +50,5 @@ Do not attempt to run `*.int.test.ts` files here. They will fail or hang in the 
 
 ## Notes
 
-- `package.json` had a trailing comma (invalid JSON) that was fixed so `npm install` could run.
 - `src/index.ts` requires an `NVIDIA_API_KEY` environment variable to run the agent (it is not needed for tests).
-- The only test file present is an integration test, so `npm test` reports "No test files found" — this is expected behavior in this sandbox.
+- `src/git.test.ts` is a unit test that `npm test` will pick up and run; the only integration test file (`src/docker-sandbox-sandbox.int.test.ts`) is excluded by `vitest.config.ts`.

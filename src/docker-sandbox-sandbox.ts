@@ -8,6 +8,9 @@ import {
 
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { mkdtempSync, writeFileSync, unlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { uuidv7 } from 'uuidv7';
 import { DOWNLOAD_CHUNK_BYTES, shQuote, UPLOAD_CHUNK_CHARS } from './utils.ts';
@@ -52,19 +55,19 @@ export class DockerSandboxSandbox extends BaseSandbox {
     return this.#isRunning;
   }
 
-  execute(command: string): MaybePromise<ExecuteResponse> {
-    const process = spawn('sbx', ['exec', '--no-input', this.id, 'sh', '-c', command]);
-    const chunks: Buffer[] = [];
-
-    process.stdout.on('data', (chunk) => {
-      chunks.push(chunk);
-    });
-
-    process.stderr.on('data', (chunk) => {
-      chunks.push(chunk);
-    });
-
+  private async runCommandInSandbox(args: string[]): Promise<ExecuteResponse> {
     return new Promise<ExecuteResponse>((resolve, reject) => {
+      const process = spawn('sbx', args);
+      const chunks: Buffer[] = [];
+
+      process.stdout.on('data', (chunk) => {
+        chunks.push(chunk);
+      });
+
+      process.stderr.on('data', (chunk) => {
+        chunks.push(chunk);
+      });
+
       process.on('close', (code) => {
         const output = Buffer.concat(chunks).toString();
         resolve({
@@ -75,13 +78,44 @@ export class DockerSandboxSandbox extends BaseSandbox {
       });
 
       process.on('error', (err) => {
-        console.error(`Failed to execute command [${command}] in sandbox [${this.id}]:`, err);
+        console.error(`Failed to run sbx command in sandbox [${this.id}]:`, err);
         reject(err);
       });
     });
+  }
 
-    // throw new Error("Method not implemented.");
-    // return undefined;
+  private async copyToSandbox(localPath: string, sandboxPath: string): Promise<void> {
+    const res = await this.runCommandInSandbox([
+      'cp',
+      '--no-input',
+      localPath,
+      `${this.id}:${sandboxPath}`,
+    ]);
+    if (res.exitCode !== 0) {
+      throw new Error(`Failed to copy ${localPath} to sandbox [${this.id}]: ${res.output}`);
+    }
+  }
+
+  execute(command: string): MaybePromise<ExecuteResponse> {
+    // Write the command to a temporary script file instead of passing it via sh -c,
+    // which avoids code injection through the command string.
+    const scriptDir = mkdtempSync(join(tmpdir(), 'sbx-exec-'));
+    const scriptPath = join(scriptDir, 'command.sh');
+    writeFileSync(scriptPath, command, { mode: 0o755 });
+
+    const remotePath = '/tmp/sbx-command.sh';
+    try {
+      this.copyToSandbox(scriptPath, remotePath);
+
+      return this.runCommandInSandbox(['exec', '--no-input', this.id, remotePath]);
+    } finally {
+      unlinkSync(scriptPath);
+      try {
+        unlinkSync(scriptDir);
+      } catch {
+        // ignore cleanup errors
+      }
+    }
   }
 
   async downloadFiles(paths: string[]): Promise<FileDownloadResponse[]> {

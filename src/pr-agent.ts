@@ -247,13 +247,15 @@ export async function runPrAgent(prUrl: string, command: string): Promise<void> 
     console.log('Generated commit message:', commitMessage);
     console.log('Generated branch name:', branchName);
 
-    if (branchName.trim().toLowerCase() === 'main') {
+    const trimmedBranchName = branchName.trim();
+
+    if (trimmedBranchName.toLowerCase() === 'main') {
       throw new Error('Proposed branch name is "main". Refusing to commit directly to main.');
     }
 
     // 9. Commit and push back to the PR's head branch
     const commitResponse = await sandbox.execute(
-      `cd ${targetDir} && git checkout -b ${shQuote(branchName)} && git add . && git commit -m ${shQuote(commitTitle)} -m ${shQuote(commitMessage)} && git push origin ${shQuote(branchName)}`
+      `cd ${targetDir} && git checkout -b ${shQuote(trimmedBranchName)} && git add . && git commit -m ${shQuote(commitTitle)} -m ${shQuote(commitMessage)} && git push origin ${shQuote(trimmedBranchName)}`
     );
     if (commitResponse.exitCode !== 0) {
       console.error(`Failed to commit and push changes. Exit code: ${commitResponse.exitCode}`);
@@ -262,7 +264,7 @@ export async function runPrAgent(prUrl: string, command: string): Promise<void> 
     }
 
     console.log(
-      `Successfully committed and pushed to branch ${branchName} on ${headOwner}/${headRepoName}.`
+      `Successfully committed and pushed to branch ${trimmedBranchName} on ${headOwner}/${headRepoName}.`
     );
   } catch (error) {
     console.error('=== PR AGENT WORKFLOW FAILED ===');

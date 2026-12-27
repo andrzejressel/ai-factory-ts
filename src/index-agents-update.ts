@@ -219,8 +219,10 @@ async function main(): Promise<void> {
     console.log('Generated commit message:', commitMessage);
     console.log('Generated branch name:', branchName);
 
+    const trimmedBranchName = branchName.trim();
+
     const commandResponse1 = await sandbox.execute(
-      `cd ${targetDir} && git checkout -b ${shQuote(branchName)} && git add . && git commit -m ${shQuote(commitTitle)} -m ${shQuote(commitMessage)} && git push origin ${shQuote(branchName)}`
+      `cd ${targetDir} && git checkout -b ${shQuote(trimmedBranchName)} && git add . && git commit -m ${shQuote(commitTitle)} -m ${shQuote(commitMessage)} && git push origin ${shQuote(trimmedBranchName)}`
     );
     if (commandResponse1.exitCode !== 0) {
       console.error(`Failed to commit changes. Exit code: ${commandResponse1.exitCode}`);
@@ -228,7 +230,7 @@ async function main(): Promise<void> {
       throw new Error(`Failed to commit changes. Exit code: ${commandResponse1.exitCode}`);
     }
 
-    await createPullRequest(branchName, commitTitle, commitMessage, agentsUpdatePrompt);
+    await createPullRequest(trimmedBranchName, commitTitle, commitMessage, agentsUpdatePrompt);
   } catch (error) {
     console.error('=== WORKFLOW FAILED ===');
     console.error(error);

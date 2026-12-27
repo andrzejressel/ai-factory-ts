@@ -13,6 +13,7 @@ This is a TypeScript project (`ai-factory-ts`) that provides a Docker-based sand
 | File                                     | Purpose                                                                                                           |
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `src/index.ts`                           | Entry point — creates a Docker sandbox, runs an agent on user input, commits changes, creates a PR                |
+| `src/index-agents-update.ts`             | Entry point — runs the agent with a fixed prompt to review the codebase and update AGENTS.md if required          |
 | `src/pr-agent.ts`                        | `runPrAgent()` — takes a PR URL and command, checks out the PR's head branch, runs the agent, commits & pushes    |
 | `src/pr-main.ts`                         | Entry point for the PR-based agent — prompts for (or accepts CLI args of) a PR URL and command, runs `runPrAgent` |
 | `src/docker-sandbox-sandbox.ts`          | `DockerSandboxSandbox` class extending `BaseSandbox` — runs commands via the `sbx` CLI                            |

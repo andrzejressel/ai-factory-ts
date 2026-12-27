@@ -1,0 +1,247 @@
+import { createDeepAgent } from 'deepagents';
+import { DockerSandboxSandbox } from './docker-sandbox-sandbox.ts';
+import { ChatOpenAI } from '@langchain/openai';
+import { Octokit } from 'octokit';
+
+import * as z from 'zod';
+import { createAgent, toolStrategy } from 'langchain';
+import type { BaseLanguageModel } from '@langchain/core/language_models/base';
+import { shQuote } from './utils.ts';
+import { getGitDiff } from './git.ts';
+
+// System prompt to steer the agent to be an expert researcher
+const researchInstructions = `You are a headless coding agent running in sandboxed environment. You have access to a filesystem and can execute shell commands. Your task is to perform research and gather information as requested by the user. You should use the filesystem to store any relevant data you find, and you can execute shell commands to interact with the system. Please ensure that you follow best practices for security and efficiency while performing your tasks. The code is stored in /home/agent/workspace/code directory`;
+
+// Fixed prompt: instruct the agent to review the codebase and update AGENTS.md if required
+const agentsUpdatePrompt = `
+You are tasked with reviewing the codebase at /home/agent/workspace/code and ensuring that AGENTS.md is up to date.
+
+Please do the following:
+
+1. Read the current AGENTS.md file.
+2. Explore the codebase structure — list the src/ directory and any other relevant directories and files.
+3. Read key source files (src/index.ts, src/pr-agent.ts, src/pr-main.ts, src/docker-sandbox-sandbox.ts, src/git.ts, src/utils.ts, package.json, tsconfig.json, vitest.config.ts, vitest.integration.config.ts) to understand what the project does and how it works.
+4. Compare the current AGENTS.md against the actual state of the codebase:
+   - Are all key files listed with accurate descriptions?
+   - Are the "Running Tests" instructions still correct?
+   - Are there any new files, scripts, or dependencies that should be documented?
+   - Are there any notes that are no longer accurate?
+5. If AGENTS.md is out of date, update it to reflect the current state of the codebase. Be concise but complete — follow the existing format (sections, tables, code blocks).
+6. If AGENTS.md is already accurate, make no changes.
+
+Only modify AGENTS.md. Do not change any other files.
+`;
+
+async function cloneRepository(
+  sandbox: DockerSandboxSandbox,
+  repoUrl: string,
+  targetDir: string
+): Promise<void> {
+  const commandResponse = await sandbox.execute(`git clone ${repoUrl} ${targetDir}`);
+  if (commandResponse.exitCode !== 0) {
+    throw new Error(
+      `Failed to clone repository. Exit code: ${commandResponse.exitCode}. Output: ${commandResponse.output}`
+    );
+  }
+}
+
+async function generateCommitInformation(
+  model: BaseLanguageModel,
+  gitDiff: string
+): Promise<{ commitTitle: string; commitMessage: string; branchName: string }> {
+  const zodSchema = z.object({
+    commitTitle: z.string().describe('A concise and descriptive title for the commit.'),
+    commitMessage: z
+      .string()
+      .describe('A detailed message explaining the changes made in the commit.'),
+    branchName: z
+      .string()
+      .describe('The name of the branch to which the commit should be applied.'),
+  });
+
+  const agent = createAgent({
+    model: model,
+    responseFormat: toolStrategy(zodSchema),
+    systemPrompt: `You are a headless coding agent. Your task is to generate a commit title and message based on the provided git diff. Please ensure that the commit title is concise and descriptive, and the commit message provides sufficient detail about the changes made.`,
+  });
+
+  const result = await agent.invoke({
+    messages: [
+      {
+        role: 'user',
+        content: `Here is the git diff:\n\n${gitDiff}\n\nPlease provide a commit title, message, and branch name.`,
+      },
+    ],
+  });
+
+  console.log('Generated commit information:', result.structuredResponse);
+
+  if (result.structuredResponse === undefined) {
+    console.error('Messages from agent:', result.messages);
+    throw new Error('Failed to generate commit information. The structured response is undefined.');
+  }
+
+  return result.structuredResponse;
+}
+
+/**
+ * Creates a pull request on GitHub that includes the original user prompt
+ * in the PR description so reviewers know what task the agent was asked to do.
+ */
+async function createPullRequest(
+  branchName: string,
+  commitTitle: string,
+  commitMessage: string,
+  originalPrompt: string
+): Promise<void> {
+  const repoOwner = 'andrzejressel';
+  const repoName = 'ai-factory-ts';
+  const baseBranch = 'main';
+
+  const octokit = new Octokit({
+    auth:
+      process.env['GITHUB_TOKEN'] ||
+      (() => {
+        throw new Error('GITHUB_TOKEN environment variable is not set');
+      })(),
+  });
+
+  const prBody = [
+    `## Summary`,
+    ``,
+    commitMessage,
+    ``,
+    `## Original Prompt`,
+    ``,
+    `> ${originalPrompt.replace(/\n/g, '\n> ')}`,
+    ``,
+    `## Changes`,
+    ``,
+    `This pull request was created automatically by the headless coding agent to update AGENTS.md.`,
+    ``,
+    `Branch: \`${branchName}\``,
+    `Base: \`${baseBranch}\``,
+  ].join('\n');
+
+  const prResponse = await octokit.rest.pulls.create({
+    owner: repoOwner,
+    repo: repoName,
+    title: commitTitle,
+    head: branchName,
+    base: baseBranch,
+    body: prBody,
+  });
+
+  console.log('Pull request created:', prResponse.data.html_url);
+}
+
+console.log('=== AGENTS.md Update Agent ===');
+console.log('Prompt: Review codebase and update AGENTS.md if required');
+
+async function main(): Promise<void> {
+  console.log('Creating sandbox...');
+  const sandbox = await DockerSandboxSandbox.create({
+    kit: 'docker.io/lohn/sbx-kit-nodejs:1.0.1',
+  });
+  console.log('Sandbox created. Starting agent...');
+
+  try {
+    const llmWithCustomURL = new ChatOpenAI({
+      model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+      temperature: 1,
+      topP: 0.95,
+      maxCompletionTokens: 16384,
+      configuration: {
+        apiKey:
+          process.env['NVIDIA_API_KEY'] ||
+          (() => {
+            throw new Error('NVIDIA_API_KEY environment variable is not set');
+          })(),
+        baseURL: 'https://integrate.api.nvidia.com/v1',
+      },
+    });
+
+    const targetDir = '/home/agent/workspace/code';
+
+    console.log(`Cloning repository into ${targetDir}...`);
+
+    await cloneRepository(sandbox, 'https://github.com/andrzejressel/ai-factory-ts.git', targetDir);
+
+    console.log(`Repository cloned into ${targetDir}.`);
+
+    const agent = createDeepAgent({
+      model: llmWithCustomURL,
+      memory: [`${targetDir}/AGENTS.md`],
+      backend: sandbox,
+      systemPrompt: researchInstructions,
+    });
+
+    console.log('Invoking agent with AGENTS.md update prompt...');
+
+    for await (const chunk of await agent.stream(
+      {
+        messages: [
+          {
+            role: 'user',
+            content: agentsUpdatePrompt,
+          },
+        ],
+      },
+      {
+        streamMode: 'updates',
+      }
+    )) {
+      console.log('Received chunk:', chunk);
+    }
+
+    console.log('Formatting code before commit...');
+    const formatResponse = await sandbox.execute(`cd ${targetDir} && npm run format`);
+    if (formatResponse.exitCode !== 0) {
+      console.error(`Failed to format code. Exit code: ${formatResponse.exitCode}`);
+      console.error(`Output: ${formatResponse.output}`);
+      throw new Error(`Failed to format code. Exit code: ${formatResponse.exitCode}`);
+    }
+    console.log('Code formatted successfully.');
+
+    const gitDiff = await getGitDiff(sandbox);
+    console.log('Git diff after agent modifications:\n', gitDiff);
+
+    if (!gitDiff.trim()) {
+      console.log('No changes detected. AGENTS.md is already up to date. Nothing to commit.');
+      return;
+    }
+
+    const { commitTitle, commitMessage, branchName } = await generateCommitInformation(
+      llmWithCustomURL,
+      gitDiff
+    );
+    console.log('Generated commit title:', commitTitle);
+    console.log('Generated commit message:', commitMessage);
+    console.log('Generated branch name:', branchName);
+
+    const commandResponse1 = await sandbox.execute(
+      `cd ${targetDir} && git checkout -b ${shQuote(branchName)} && git add . && git commit -m ${shQuote(commitTitle)} -m ${shQuote(commitMessage)} && git push origin ${shQuote(branchName)}`
+    );
+    if (commandResponse1.exitCode !== 0) {
+      console.error(`Failed to commit changes. Exit code: ${commandResponse1.exitCode}`);
+      console.error(`Output: ${commandResponse1.output}`);
+      throw new Error(`Failed to commit changes. Exit code: ${commandResponse1.exitCode}`);
+    }
+
+    await createPullRequest(branchName, commitTitle, commitMessage, agentsUpdatePrompt);
+  } catch (error) {
+    console.error('=== WORKFLOW FAILED ===');
+    console.error(error);
+    console.error('\n=== DEBUG: The prompt that was used ===');
+    console.error(agentsUpdatePrompt);
+    console.error('=== END DEBUG ===\n');
+    throw error;
+  } finally {
+    await sandbox.close();
+  }
+}
+
+main().catch((error) => {
+  console.error('Fatal error:', error);
+  process.exit(1);
+});

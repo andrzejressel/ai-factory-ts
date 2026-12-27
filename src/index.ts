@@ -223,14 +223,15 @@ try {
   );
   console.log('Generated commit title:', commitTitle);
   console.log('Generated commit message:', commitMessage);
-  console.log('Generated branch name:', branchName);
+  const trimmedBranchName = branchName.trim();
+  console.log('Generated branch name:', trimmedBranchName);
 
-  if (branchName.trim().toLowerCase() === 'main') {
+  if (trimmedBranchName.toLowerCase() === 'main') {
     throw new Error('Proposed branch name is "main". Refusing to commit directly to main.');
   }
 
   const commandResponse1 = await sandbox.execute(
-    `cd /home/agent/workspace/code && git checkout -b ${shQuote(branchName)} && git add . && git commit -m ${shQuote(commitTitle)} -m ${shQuote(commitMessage)} && git push origin ${shQuote(branchName)}`
+    `cd /home/agent/workspace/code && git checkout -b ${shQuote(trimmedBranchName)} && git add . && git commit -m ${shQuote(commitTitle)} -m ${shQuote(commitMessage)} && git push origin ${shQuote(trimmedBranchName)}`
   );
   if (commandResponse1.exitCode !== 0) {
     console.error(`Failed to commit changes. Exit code: ${commandResponse1.exitCode}`);
@@ -238,7 +239,7 @@ try {
     throw new Error(`Failed to commit changes. Exit code: ${commandResponse1.exitCode}`);
   }
 
-  await createPullRequest(branchName, commitTitle, commitMessage, userMessage);
+  await createPullRequest(trimmedBranchName, commitTitle, commitMessage, userMessage);
 } catch (error) {
   console.error('=== WORKFLOW FAILED ===');
   console.error(error);

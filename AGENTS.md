@@ -54,6 +54,7 @@ Do not attempt to run `*.int.test.ts` files here. They will fail or hang in the 
 - `npm run test:watch` — runs vitest in watch mode
 - `npm run format` — formats code using Prettier
 - `npm run format:check` — checks code formatting using Prettier (CI)
+- `npm run preparecommit` — runs tests, reformats, and compiles TypeScript. **Agents must run this before finishing work.**
 
 ## Observability (LangSmith)
 

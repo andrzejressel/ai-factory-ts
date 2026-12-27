@@ -60,7 +60,6 @@ async function generateCommitInformation(
       structuredResponse?: {
         commitTitle: string;
         commitMessage: string;
-        branchName: string;
       } | null;
       messages?: unknown[];
     }

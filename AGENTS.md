@@ -17,6 +17,8 @@ This is a TypeScript project (`ai-factory-ts`) that provides a Docker-based sand
 | `src/utils.ts`                           | Small helpers (chunk sizes, shell quoting)                                             |
 | `src/git.ts`                             | `getGitDiff()` helper — stages all changes and returns the staged git diff             |
 | `src/git.test.ts`                        | Unit tests for `getGitDiff`                                                            |
+| `src/coding-agent.ts`                    | `CodingAgent` class — runs the agent workflow (clone, stream agent, commit, PR)        |
+| `src/coding-agent.test.ts`               | Unit tests for `CodingAgent`                                                           |
 | `src/docker-sandbox-sandbox.int.test.ts` | Integration tests using `@langchain/sandbox-standard-tests`                            |
 | `vitest.config.ts`                       | Vitest config — excludes `*.int.test.ts` from default runs                             |
 | `package.json`                           | Scripts and dependencies                                                               |

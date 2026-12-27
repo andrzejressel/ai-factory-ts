@@ -162,7 +162,7 @@ try {
       baseURL: 'https://integrate.api.nvidia.com/v1',
     },
   });
-  
+
   const targetDir = '/home/agent/workspace/code';
 
   console.log(`Cloning repository into ${targetDir}...`);
@@ -177,7 +177,7 @@ try {
   //         content: "Modify the vitest.config.ts and packages.json, so the '*.int.test.ts' are run as integration tests, and the rest are run as unit tests. Default npm test command should run unit tests, and npm run test:integration should run integration tests."
   //     }],
   // });
-  
+
   const agent = createDeepAgent({
     model: llmWithCustomURL,
     memory: [`${targetDir}/AGENTS.md`],
@@ -204,6 +204,15 @@ try {
   }
 
   // console.log(result)
+
+  console.log('Formatting code before commit...');
+  const formatResponse = await sandbox.execute(`cd /home/agent/workspace/code && npm run format`);
+  if (formatResponse.exitCode !== 0) {
+    console.error(`Failed to format code. Exit code: ${formatResponse.exitCode}`);
+    console.error(`Output: ${formatResponse.output}`);
+    throw new Error(`Failed to format code. Exit code: ${formatResponse.exitCode}`);
+  }
+  console.log('Code formatted successfully.');
 
   const gitDiff = await getGitDiff(sandbox);
   console.log('Git diff after agent modifications:\n', gitDiff);

@@ -59,3 +59,4 @@ Do not attempt to run `*.int.test.ts` files here. They will fail or hang in the 
 
 - `src/index.ts` requires an `NVIDIA_API_KEY` environment variable to run the agent (it is not needed for tests).
 - `src/git.test.ts` is a unit test that `npm test` will pick up and run; the only integration test file (`src/docker-sandbox-sandbox.int.test.ts`) is excluded by `vitest.config.ts`.
+- All agent entry points (`src/index.ts`, `src/pr-agent.ts`, `src/pr-merge-main.ts`) run `npm ci` after cloning/pulling the repository to ensure dependencies are installed before the agent runs.

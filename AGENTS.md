@@ -55,8 +55,40 @@ Do not attempt to run `*.int.test.ts` files here. They will fail or hang in the 
 - `npm run format` — formats code using Prettier
 - `npm run format:check` — checks code formatting using Prettier (CI)
 
+## Observability (LangSmith)
+
+This project uses [LangSmith](https://docs.langchain.com/langsmith/observability) for observability.
+
+### Setup
+
+Set the following environment variables (obtain your API key from [smith.langchain.com](https://smith.langchain.com)):
+
+| Variable                                     | Purpose                                             |
+| -------------------------------------------- | --------------------------------------------------- |
+| `LANGCHAIN_API_KEY` (or `LANGSMITH_API_KEY`) | Your LangSmith API key — required to enable tracing |
+| `LANGCHAIN_TRACING_V2`                       | Set to `"true"` to enable tracing                   |
+| `LANGCHAIN_PROJECT`                          | Project name (defaults to `ai-factory-ts`)          |
+
+LangSmith is initialized once at startup via `src/observability.ts` (`initLangSmith()`).
+
+### Instrumenting agents
+
+**All new agents created in this project must be instrumented with LangSmith.**
+
+Use the `traceAgent` helper from `src/observability.ts` to wrap any agent invocation so it is recorded as a LangSmith trace:
+
+```ts
+import { traceAgent } from './observability.ts';
+
+const traced = await traceAgent('myAgentName', async (args) => agent.invoke(args));
+await traced(args);
+```
+
+See `src/index.ts` for examples of instrumenting both `createAgent` (via `generateCommitInformation`) and `createDeepAgent` streams.
+
 ## Notes
 
 - `src/index.ts` requires an `NVIDIA_API_KEY` environment variable to run the agent (it is not needed for tests).
 - `src/git.test.ts` is a unit test that `npm test` will pick up and run; the only integration test file (`src/docker-sandbox-sandbox.int.test.ts`) is excluded by `vitest.config.ts`.
+- LangSmith observability is implemented in `src/observability.ts`. The `traceable` function comes from `langsmith/traceable` (the `langsmith` package is a transitive dependency of `@langchain/core`). New agents must be wrapped with `traceAgent`.
 - All agent entry points (`src/index.ts`, `src/pr-agent.ts`, `src/pr-merge-main.ts`) run `npm ci` after cloning/pulling the repository to ensure dependencies are installed before the agent runs.

@@ -7,6 +7,10 @@ import * as z from 'zod';
 import { createAgent, toolStrategy } from 'langchain';
 import type { BaseLanguageModel } from '@langchain/core/language_models/base';
 import { shQuote } from './utils.ts';
+import { initLangSmith, traceAgent } from './observability.ts';
+
+// Initialize LangSmith observability (see src/observability.ts).
+initLangSmith();
 
 // System prompt for the conflict resolution agent
 const conflictResolutionInstructions = `You are a headless coding agent running in a sandboxed environment. You have access to a filesystem and can execute shell commands. Your task is to resolve git merge conflicts in the codebase. The repository has been merged with main into a PR branch and there may be conflict markers (<<<<<<<, =======, >>>>>>>) in some files. You need to resolve these conflicts by editing the files to keep the correct changes, then stage the resolved files with git add. Please ensure that you follow best practices for security and efficiency while performing your tasks. The code is stored in /home/agent/workspace/code directory`;
@@ -71,7 +75,19 @@ async function generateCommitInformation(
     systemPrompt: `You are a headless coding agent. Your task is to generate a commit title and message based on the provided git diff. Please ensure that the commit title is concise and descriptive, and the commit message provides sufficient detail about the changes made.`,
   });
 
-  const result = await agent.invoke({
+  const tracedInvoke = await traceAgent<
+    { messages: { role: string; content: string }[] },
+    {
+      structuredResponse?: {
+        commitTitle: string;
+        commitMessage: string;
+        branchName: string;
+      } | null;
+      messages?: unknown[];
+    }
+  >('generateCommitInformation', async (args) => agent.invoke(args));
+
+  const result = await tracedInvoke({
     messages: [
       {
         role: 'user',
@@ -85,6 +101,11 @@ async function generateCommitInformation(
   if (result.structuredResponse === undefined) {
     console.error('Messages from agent:', result.messages);
     throw new Error('Failed to generate commit information. The structured response is undefined.');
+  }
+
+  if (result.structuredResponse === null) {
+    console.error('Messages from agent:', result.messages);
+    throw new Error('Failed to generate commit information. The structured response is null.');
   }
 
   return result.structuredResponse;
@@ -225,21 +246,27 @@ export async function runPrMergeMain(prUrl: string): Promise<void> {
       });
 
       console.log('Invoking agent to resolve conflicts...');
-      for await (const chunk of await agent.stream(
-        {
-          messages: [
-            {
-              role: 'user',
-              content: `Please resolve all merge conflicts in the repository at ${targetDir}. The repository has been merged with ${baseBranch} into ${headBranch} and there are conflict markers in some files. Edit the files to resolve all conflicts, then stage the resolved files with git add.`,
-            },
-          ],
-        },
-        {
-          streamMode: 'updates',
+
+      const tracedStream = await traceAgent<
+        { messages: { role: string; content: string }[] },
+        unknown
+      >('deepAgentResearch', async (args) => {
+        const chunks: unknown[] = [];
+        for await (const chunk of await agent.stream(args, { streamMode: 'updates' })) {
+          chunks.push(chunk);
+          console.log('Received chunk:', chunk);
         }
-      )) {
-        console.log('Received chunk:', chunk);
-      }
+        return chunks;
+      });
+
+      await tracedStream({
+        messages: [
+          {
+            role: 'user',
+            content: `Please resolve all merge conflicts in the repository at ${targetDir}. The repository has been merged with ${baseBranch} into ${headBranch} and there are conflict markers in some files. Edit the files to resolve all conflicts, then stage the resolved files with git add.`,
+          },
+        ],
+      });
 
       // Stage resolved files
       const addResponse = await sandbox.execute(`cd ${targetDir} && git add -A`);

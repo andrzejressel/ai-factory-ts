@@ -8,6 +8,10 @@ import { createAgent, toolStrategy } from 'langchain';
 import type { BaseLanguageModel } from '@langchain/core/language_models/base';
 import { shQuote } from './utils.ts';
 import { getGitDiff } from './git.ts';
+import { initLangSmith, traceAgent } from './observability.ts';
+
+// Initialize LangSmith observability (see src/observability.ts).
+initLangSmith();
 
 // System prompt to steer the agent to execute a user-provided command on a PR branch
 const prAgentInstructions = `You are a headless coding agent running in a sandboxed environment. You have access to a filesystem and can execute shell commands. Your task is to execute the user-provided command on the codebase that has been checked out from a pull request branch. Make the necessary changes to satisfy the command. Please ensure that you follow best practices for security and efficiency while performing your tasks. The code is stored in /home/agent/workspace/code directory`;
@@ -53,7 +57,19 @@ async function generateCommitInformation(
     systemPrompt: `You are a headless coding agent. Your task is to generate a commit title and message based on the provided git diff. Please ensure that the commit title is concise and descriptive, and the commit message provides sufficient detail about the changes made.`,
   });
 
-  const result = await agent.invoke({
+  const tracedInvoke = await traceAgent<
+    { messages: { role: string; content: string }[] },
+    {
+      structuredResponse?: {
+        commitTitle: string;
+        commitMessage: string;
+        branchName: string;
+      } | null;
+      messages?: unknown[];
+    }
+  >('generateCommitInformation', async (args) => agent.invoke(args));
+
+  const result = await tracedInvoke({
     messages: [
       {
         role: 'user',
@@ -67,6 +83,11 @@ async function generateCommitInformation(
   if (result.structuredResponse === undefined) {
     console.error('Messages from agent:', result.messages);
     throw new Error('Failed to generate commit information. The structured response is undefined.');
+  }
+
+  if (result.structuredResponse === null) {
+    console.error('Messages from agent:', result.messages);
+    throw new Error('Failed to generate commit information. The structured response is null.');
   }
 
   return result.structuredResponse;
@@ -215,21 +236,27 @@ export async function runPrAgent(prUrl: string, command: string): Promise<void> 
     });
 
     console.log('Invoking agent with command...');
-    for await (const chunk of await agent.stream(
-      {
-        messages: [
-          {
-            role: 'user',
-            content: command,
-          },
-        ],
-      },
-      {
-        streamMode: 'updates',
+
+    const tracedStream = await traceAgent<
+      { messages: { role: string; content: string }[] },
+      unknown
+    >('deepAgentResearch', async (args) => {
+      const chunks: unknown[] = [];
+      for await (const chunk of await agent.stream(args, { streamMode: 'updates' })) {
+        chunks.push(chunk);
+        console.log('Received chunk:', chunk);
       }
-    )) {
-      console.log('Received chunk:', chunk);
-    }
+      return chunks;
+    });
+
+    await tracedStream({
+      messages: [
+        {
+          role: 'user',
+          content: command,
+        },
+      ],
+    });
 
     // 6. Format code before commit
     console.log('Formatting code before commit...');

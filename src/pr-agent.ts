@@ -234,14 +234,9 @@ export async function runPrAgent(prUrl: string, command: string): Promise<void> 
     }
     console.log('Code formatted successfully.');
 
-    // 7. Get git diff
+    // 7. Get git diff (throws if empty)
     const gitDiff = await getGitDiff(sandbox);
     console.log('Git diff after agent modifications:\n', gitDiff);
-
-    if (!gitDiff.trim()) {
-      console.log('No changes detected. Nothing to commit.');
-      return;
-    }
 
     // 8. Generate commit information
     const { commitTitle, commitMessage, branchName } = await generateCommitInformation(
@@ -251,6 +246,10 @@ export async function runPrAgent(prUrl: string, command: string): Promise<void> 
     console.log('Generated commit title:', commitTitle);
     console.log('Generated commit message:', commitMessage);
     console.log('Generated branch name:', branchName);
+
+    if (branchName.trim().toLowerCase() === 'main') {
+      throw new Error('Proposed branch name is "main". Refusing to commit directly to main.');
+    }
 
     // 9. Commit and push back to the PR's head branch
     const commitResponse = await sandbox.execute(

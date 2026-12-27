@@ -31,5 +31,10 @@ export async function getGitDiff(
       `Failed to get git diff. Exit code: ${diffResult.exitCode}\n${diffResult.output}`
     );
   }
+
+  if (!diffResult.output.trim()) {
+    throw new Error('Git diff is empty. No changes to commit.');
+  }
+
   return diffResult.output;
 }

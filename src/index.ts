@@ -225,6 +225,10 @@ try {
   console.log('Generated commit message:', commitMessage);
   console.log('Generated branch name:', branchName);
 
+  if (branchName.trim().toLowerCase() === 'main') {
+    throw new Error('Proposed branch name is "main". Refusing to commit directly to main.');
+  }
+
   const commandResponse1 = await sandbox.execute(
     `cd /home/agent/workspace/code && git checkout -b ${shQuote(branchName)} && git add . && git commit -m ${shQuote(commitTitle)} -m ${shQuote(commitMessage)} && git push origin ${shQuote(branchName)}`
   );

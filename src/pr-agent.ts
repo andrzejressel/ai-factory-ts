@@ -184,6 +184,16 @@ export async function runPrAgent(prUrl: string, command: string): Promise<void> 
     }
     console.log(`Checked out branch ${headBranch}.`);
 
+    // Install dependencies after pulling code
+    console.log(`Installing dependencies with npm ci in ${targetDir}...`);
+    const npmCiResponse = await sandbox.execute(`cd ${targetDir} && npm ci`);
+    if (npmCiResponse.exitCode !== 0) {
+      console.error(`npm ci failed. Exit code: ${npmCiResponse.exitCode}`);
+      console.error(`Output: ${npmCiResponse.output}`);
+      throw new Error(`npm ci failed. Exit code: ${npmCiResponse.exitCode}`);
+    }
+    console.log('npm ci completed successfully.');
+
     // 5. Create and run the deep agent
     const llmWithCustomURL = new ChatOpenAI({
       model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
@@ -234,14 +244,9 @@ export async function runPrAgent(prUrl: string, command: string): Promise<void> 
     }
     console.log('Code formatted successfully.');
 
-    // 7. Get git diff
+    // 7. Get git diff (throws if empty)
     const gitDiff = await getGitDiff(sandbox);
     console.log('Git diff after agent modifications:\n', gitDiff);
-
-    if (!gitDiff.trim()) {
-      console.log('No changes detected. Nothing to commit.');
-      return;
-    }
 
     // 8. Generate commit information
     const { commitTitle, commitMessage, branchName } = await generateCommitInformation(
@@ -252,9 +257,15 @@ export async function runPrAgent(prUrl: string, command: string): Promise<void> 
     console.log('Generated commit message:', commitMessage);
     console.log('Generated branch name:', branchName);
 
+    const trimmedBranchName = branchName.trim();
+
+    if (trimmedBranchName.toLowerCase() === 'main') {
+      throw new Error('Proposed branch name is "main". Refusing to commit directly to main.');
+    }
+
     // 9. Commit and push back to the PR's head branch
     const commitResponse = await sandbox.execute(
-      `cd ${targetDir} && git checkout -b ${shQuote(branchName)} && git add . && git commit -m ${shQuote(commitTitle)} -m ${shQuote(commitMessage)} && git push origin ${shQuote(branchName)}`
+      `cd ${targetDir} && git checkout -b ${shQuote(trimmedBranchName)} && git add . && git commit -m ${shQuote(commitTitle)} -m ${shQuote(commitMessage)} && git push origin ${shQuote(trimmedBranchName)}`
     );
     if (commitResponse.exitCode !== 0) {
       console.error(`Failed to commit and push changes. Exit code: ${commitResponse.exitCode}`);
@@ -263,7 +274,7 @@ export async function runPrAgent(prUrl: string, command: string): Promise<void> 
     }
 
     console.log(
-      `Successfully committed and pushed to branch ${branchName} on ${headOwner}/${headRepoName}.`
+      `Successfully committed and pushed to branch ${trimmedBranchName} on ${headOwner}/${headRepoName}.`
     );
   } catch (error) {
     console.error('=== PR AGENT WORKFLOW FAILED ===');

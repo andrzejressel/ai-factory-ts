@@ -190,6 +190,15 @@ try {
 
   await cloneRepository(sandbox, 'https://github.com/andrzejressel/ai-factory-ts.git', targetDir);
 
+  console.log(`Installing dependencies with npm ci in ${targetDir}...`);
+  const npmCiResponse = await sandbox.execute(`cd ${targetDir} && npm ci`);
+  if (npmCiResponse.exitCode !== 0) {
+    console.error(`npm ci failed. Exit code: ${npmCiResponse.exitCode}`);
+    console.error(`Output: ${npmCiResponse.output}`);
+    throw new Error(`npm ci failed. Exit code: ${npmCiResponse.exitCode}`);
+  }
+  console.log('npm ci completed successfully.');
+
   console.log(`Cloning repository into ${targetDir}...`);
 
   // const result = await agent.invoke({
@@ -249,10 +258,15 @@ try {
   );
   console.log('Generated commit title:', commitTitle);
   console.log('Generated commit message:', commitMessage);
-  console.log('Generated branch name:', branchName);
+  const trimmedBranchName = branchName.trim();
+  console.log('Generated branch name:', trimmedBranchName);
+
+  if (trimmedBranchName.toLowerCase() === 'main') {
+    throw new Error('Proposed branch name is "main". Refusing to commit directly to main.');
+  }
 
   const commandResponse1 = await sandbox.execute(
-    `cd /home/agent/workspace/code && git checkout -b ${shQuote(branchName)} && git add . && git commit -m ${shQuote(commitTitle)} -m ${shQuote(commitMessage)} && git push origin ${shQuote(branchName)}`
+    `cd /home/agent/workspace/code && git checkout -b ${shQuote(trimmedBranchName)} && git add . && git commit -m ${shQuote(commitTitle)} -m ${shQuote(commitMessage)} && git push origin ${shQuote(trimmedBranchName)}`
   );
   if (commandResponse1.exitCode !== 0) {
     console.error(`Failed to commit changes. Exit code: ${commandResponse1.exitCode}`);
@@ -260,7 +274,7 @@ try {
     throw new Error(`Failed to commit changes. Exit code: ${commandResponse1.exitCode}`);
   }
 
-  await createPullRequest(branchName, commitTitle, commitMessage, userMessage);
+  await createPullRequest(trimmedBranchName, commitTitle, commitMessage, userMessage);
 } catch (error) {
   console.error('=== WORKFLOW FAILED ===');
   console.error(error);

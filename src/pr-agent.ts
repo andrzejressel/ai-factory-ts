@@ -34,20 +34,17 @@ function parsePrUrl(prUrl: string): { owner: string; repo: string; pullNumber: n
 }
 
 /**
- * Generates a commit title, message, and branch name based on a git diff using an LLM.
+ * Generates a commit title and message based on a git diff using an LLM.
  */
 async function generateCommitInformation(
   model: BaseLanguageModel,
   gitDiff: string
-): Promise<{ commitTitle: string; commitMessage: string; branchName: string }> {
+): Promise<{ commitTitle: string; commitMessage: string }> {
   const zodSchema = z.object({
     commitTitle: z.string().describe('A concise and descriptive title for the commit.'),
     commitMessage: z
       .string()
       .describe('A detailed message explaining the changes made in the commit.'),
-    branchName: z
-      .string()
-      .describe('The name of the branch to which the commit should be applied.'),
   });
 
   const agent = createAgent({
@@ -60,7 +57,7 @@ async function generateCommitInformation(
     messages: [
       {
         role: 'user',
-        content: `Here is the git diff:\n\n${gitDiff}\n\nPlease provide a commit title, message, and branch name.`,
+        content: `Here is the git diff:\n\n${gitDiff}\n\nPlease provide a commit title and message.`,
       },
     ],
   });
@@ -249,23 +246,16 @@ export async function runPrAgent(prUrl: string, command: string): Promise<void> 
     console.log('Git diff after agent modifications:\n', gitDiff);
 
     // 8. Generate commit information
-    const { commitTitle, commitMessage, branchName } = await generateCommitInformation(
+    const { commitTitle, commitMessage } = await generateCommitInformation(
       llmWithCustomURL,
       gitDiff
     );
     console.log('Generated commit title:', commitTitle);
     console.log('Generated commit message:', commitMessage);
-    console.log('Generated branch name:', branchName);
 
-    const trimmedBranchName = branchName.trim();
-
-    if (trimmedBranchName.toLowerCase() === 'main') {
-      throw new Error('Proposed branch name is "main". Refusing to commit directly to main.');
-    }
-
-    // 9. Commit and push back to the PR's head branch
+    // 9. Commit and push back to the PR's head branch (existing branch, no new branch checkout)
     const commitResponse = await sandbox.execute(
-      `cd ${targetDir} && git checkout -b ${shQuote(trimmedBranchName)} && git add . && git commit -m ${shQuote(commitTitle)} -m ${shQuote(commitMessage)} && git push origin ${shQuote(trimmedBranchName)}`
+      `cd ${targetDir} && git add . && git commit -m ${shQuote(commitTitle)} -m ${shQuote(commitMessage)} && git push origin ${shQuote(headBranch)}`
     );
     if (commitResponse.exitCode !== 0) {
       console.error(`Failed to commit and push changes. Exit code: ${commitResponse.exitCode}`);
@@ -274,7 +264,7 @@ export async function runPrAgent(prUrl: string, command: string): Promise<void> 
     }
 
     console.log(
-      `Successfully committed and pushed to branch ${trimmedBranchName} on ${headOwner}/${headRepoName}.`
+      `Successfully committed and pushed to branch ${headBranch} on ${headOwner}/${headRepoName}.`
     );
   } catch (error) {
     console.error('=== PR AGENT WORKFLOW FAILED ===');

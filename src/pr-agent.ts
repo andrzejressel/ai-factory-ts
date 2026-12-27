@@ -1,0 +1,278 @@
+import { createDeepAgent } from 'deepagents';
+import { DockerSandboxSandbox } from './docker-sandbox-sandbox.ts';
+import { ChatOpenAI } from '@langchain/openai';
+import { Octokit } from 'octokit';
+
+import * as z from 'zod';
+import { createAgent, toolStrategy } from 'langchain';
+import type { BaseLanguageModel } from '@langchain/core/language_models/base';
+import { shQuote } from './utils.ts';
+import { getGitDiff } from './git.ts';
+
+// System prompt to steer the agent to execute a user-provided command on a PR branch
+const prAgentInstructions = `You are a headless coding agent running in a sandboxed environment. You have access to a filesystem and can execute shell commands. Your task is to execute the user-provided command on the codebase that has been checked out from a pull request branch. Make the necessary changes to satisfy the command. Please ensure that you follow best practices for security and efficiency while performing your tasks. The code is stored in /home/agent/workspace/code directory`;
+
+/**
+ * Parses a GitHub pull request URL into its components.
+ *
+ * Supports URLs like:
+ *   https://github.com/owner/repo/pull/123
+ *   https://github.com/owner/repo/pull/123/
+ */
+function parsePrUrl(prUrl: string): { owner: string; repo: string; pullNumber: number } {
+  const match = prUrl.match(/^https:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)\/?$/);
+  if (!match) {
+    throw new Error(
+      `Invalid GitHub PR URL: ${prUrl}. Expected format: https://github.com/owner/repo/pull/123`
+    );
+  }
+  return {
+    owner: match[1],
+    repo: match[2],
+    pullNumber: parseInt(match[3], 10),
+  };
+}
+
+/**
+ * Generates a commit title, message, and branch name based on a git diff using an LLM.
+ */
+async function generateCommitInformation(
+  model: BaseLanguageModel,
+  gitDiff: string
+): Promise<{ commitTitle: string; commitMessage: string; branchName: string }> {
+  const zodSchema = z.object({
+    commitTitle: z.string().describe('A concise and descriptive title for the commit.'),
+    commitMessage: z
+      .string()
+      .describe('A detailed message explaining the changes made in the commit.'),
+    branchName: z
+      .string()
+      .describe('The name of the branch to which the commit should be applied.'),
+  });
+
+  const agent = createAgent({
+    model: model,
+    responseFormat: toolStrategy(zodSchema),
+    systemPrompt: `You are a headless coding agent. Your task is to generate a commit title and message based on the provided git diff. Please ensure that the commit title is concise and descriptive, and the commit message provides sufficient detail about the changes made.`,
+  });
+
+  const result = await agent.invoke({
+    messages: [
+      {
+        role: 'user',
+        content: `Here is the git diff:\n\n${gitDiff}\n\nPlease provide a commit title, message, and branch name.`,
+      },
+    ],
+  });
+
+  console.log('Generated commit information:', result.structuredResponse);
+
+  if (result.structuredResponse === undefined) {
+    console.error('Messages from agent:', result.messages);
+    throw new Error('Failed to generate commit information. The structured response is undefined.');
+  }
+
+  return result.structuredResponse;
+}
+
+/**
+ * Clones a repository into the target directory inside the sandbox.
+ */
+async function cloneRepository(
+  sandbox: DockerSandboxSandbox,
+  repoUrl: string,
+  targetDir: string
+): Promise<void> {
+  const commandResponse = await sandbox.execute(`git clone ${repoUrl} ${targetDir}`);
+  if (commandResponse.exitCode !== 0) {
+    throw new Error(
+      `Failed to clone repository. Exit code: ${commandResponse.exitCode}. Output: ${commandResponse.output}`
+    );
+  }
+}
+
+/**
+ * Runs the PR-based agent workflow:
+ *  1. Parses the PR URL to get owner, repo, and pull number.
+ *  2. Queries the GitHub API for the PR's head branch and head repository.
+ *  3. Clones the head repository into the sandbox.
+ *  4. Checks out and pulls the PR's head branch.
+ *  5. Runs a deep agent with the user-provided command.
+ *  6. Formats the code.
+ *  7. Generates commit information from the git diff.
+ *  8. Commits and pushes the changes back to the PR's head branch.
+ *
+ * @param prUrl - GitHub pull request URL (e.g. https://github.com/owner/repo/pull/123)
+ * @param command - The command to pass to the agent
+ */
+export async function runPrAgent(prUrl: string, command: string): Promise<void> {
+  console.log('=== PR Agent Workflow ===');
+  console.log(`PR URL: ${prUrl}`);
+  console.log(`Command: ${command}`);
+
+  // 1. Parse the PR URL
+  const { owner, repo, pullNumber } = parsePrUrl(prUrl);
+  console.log(`Parsed PR: ${owner}/${repo}#${pullNumber}`);
+
+  // 2. Query the GitHub API for PR details
+  const octokit = new Octokit({
+    auth:
+      process.env['GITHUB_TOKEN'] ||
+      (() => {
+        throw new Error('GITHUB_TOKEN environment variable is not set');
+      })(),
+  });
+
+  console.log('Fetching pull request details from GitHub...');
+  const prResponse = await octokit.rest.pulls.get({ owner, repo, pull_number: pullNumber });
+  const pr = prResponse.data;
+
+  const headRepoFull = pr.head.repo.full_name; // e.g. "fork-owner/repo" or "owner/repo"
+  const headBranch = pr.head.ref;
+  const headSha = pr.head.sha;
+
+  console.log(`Head repository: ${headRepoFull}`);
+  console.log(`Head branch: ${headBranch}`);
+  console.log(`Head SHA: ${headSha}`);
+
+  const [headOwner, headRepoName] = headRepoFull.split('/');
+  if (!headOwner || !headRepoName) {
+    throw new Error(`Unexpected head repository full_name: ${headRepoFull}`);
+  }
+
+  // 3. Create the sandbox
+  console.log('Creating sandbox...');
+  const sandbox = await DockerSandboxSandbox.create({
+    kit: 'docker.io/lohn/sbx-kit-nodejs:1.0.1',
+  });
+  console.log('Sandbox created.');
+
+  try {
+    const targetDir = '/home/agent/workspace/code';
+    const cloneUrl = `https://github.com/${headOwner}/${headRepoName}.git`;
+
+    console.log(`Cloning ${cloneUrl} into ${targetDir}...`);
+    await cloneRepository(sandbox, cloneUrl, targetDir);
+    console.log('Repository cloned successfully.');
+
+    // 4. Checkout and pull the PR's head branch
+    console.log(`Checking out branch ${headBranch} at ${headSha}...`);
+    const checkoutResponse = await sandbox.execute(
+      `cd ${targetDir} && git checkout -b ${shQuote(headBranch)} ${shQuote(headSha)} && git pull origin ${shQuote(headBranch)}`
+    );
+    if (checkoutResponse.exitCode !== 0) {
+      // Fall back: branch may already exist locally or pull may fail if no remote tracking
+      console.log(
+        `Direct checkout/pull failed, trying plain checkout. Output: ${checkoutResponse.output}`
+      );
+      const checkoutFallback = await sandbox.execute(
+        `cd ${targetDir} && git checkout ${shQuote(headBranch)}`
+      );
+      if (checkoutFallback.exitCode !== 0) {
+        throw new Error(
+          `Failed to checkout branch ${headBranch}. Exit code: ${checkoutFallback.exitCode}. Output: ${checkoutFallback.output}`
+        );
+      }
+      const pullResponse = await sandbox.execute(
+        `cd ${targetDir} && git pull origin ${shQuote(headBranch)}`
+      );
+      if (pullResponse.exitCode !== 0) {
+        console.warn(
+          `Warning: git pull failed (exit code ${pullResponse.exitCode}). Continuing with current state. Output: ${pullResponse.output}`
+        );
+      }
+    }
+    console.log(`Checked out branch ${headBranch}.`);
+
+    // 5. Create and run the deep agent
+    const llmWithCustomURL = new ChatOpenAI({
+      model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+      temperature: 1,
+      topP: 0.95,
+      maxCompletionTokens: 16384,
+      configuration: {
+        apiKey:
+          process.env['NVIDIA_API_KEY'] ||
+          (() => {
+            throw new Error('NVIDIA_API_KEY environment variable is not set');
+          })(),
+        baseURL: 'https://integrate.api.nvidia.com/v1',
+      },
+    });
+
+    const agent = createDeepAgent({
+      model: llmWithCustomURL,
+      memory: [`${targetDir}/AGENTS.md`],
+      backend: sandbox,
+      systemPrompt: prAgentInstructions,
+    });
+
+    console.log('Invoking agent with command...');
+    for await (const chunk of await agent.stream(
+      {
+        messages: [
+          {
+            role: 'user',
+            content: command,
+          },
+        ],
+      },
+      {
+        streamMode: 'updates',
+      }
+    )) {
+      console.log('Received chunk:', chunk);
+    }
+
+    // 6. Format code before commit
+    console.log('Formatting code before commit...');
+    const formatResponse = await sandbox.execute(`cd ${targetDir} && npm run format`);
+    if (formatResponse.exitCode !== 0) {
+      console.error(`Failed to format code. Exit code: ${formatResponse.exitCode}`);
+      console.error(`Output: ${formatResponse.output}`);
+      throw new Error(`Failed to format code. Exit code: ${formatResponse.exitCode}`);
+    }
+    console.log('Code formatted successfully.');
+
+    // 7. Get git diff
+    const gitDiff = await getGitDiff(sandbox);
+    console.log('Git diff after agent modifications:\n', gitDiff);
+
+    if (!gitDiff.trim()) {
+      console.log('No changes detected. Nothing to commit.');
+      return;
+    }
+
+    // 8. Generate commit information
+    const { commitTitle, commitMessage, branchName } = await generateCommitInformation(
+      llmWithCustomURL,
+      gitDiff
+    );
+    console.log('Generated commit title:', commitTitle);
+    console.log('Generated commit message:', commitMessage);
+    console.log('Generated branch name:', branchName);
+
+    // 9. Commit and push back to the PR's head branch
+    const commitResponse = await sandbox.execute(
+      `cd ${targetDir} && git checkout -b ${shQuote(branchName)} && git add . && git commit -m ${shQuote(commitTitle)} -m ${shQuote(commitMessage)} && git push origin ${shQuote(branchName)}`
+    );
+    if (commitResponse.exitCode !== 0) {
+      console.error(`Failed to commit and push changes. Exit code: ${commitResponse.exitCode}`);
+      console.error(`Output: ${commitResponse.output}`);
+      throw new Error(`Failed to commit and push changes. Exit code: ${commitResponse.exitCode}`);
+    }
+
+    console.log(
+      `Successfully committed and pushed to branch ${branchName} on ${headOwner}/${headRepoName}.`
+    );
+  } catch (error) {
+    console.error('=== PR AGENT WORKFLOW FAILED ===');
+    console.error(error);
+    console.error('\n=== DEBUG: The command that was used ===');
+    console.error(command);
+    console.error('=== END DEBUG ===\n');
+    throw error;
+  } finally {
+    await sandbox.close();
+  }
+}

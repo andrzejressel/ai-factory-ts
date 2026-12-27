@@ -169,6 +169,15 @@ try {
 
   await cloneRepository(sandbox, 'https://github.com/andrzejressel/ai-factory-ts.git', targetDir);
 
+  console.log(`Installing dependencies with npm ci in ${targetDir}...`);
+  const npmCiResponse = await sandbox.execute(`cd ${targetDir} && npm ci`);
+  if (npmCiResponse.exitCode !== 0) {
+    console.error(`npm ci failed. Exit code: ${npmCiResponse.exitCode}`);
+    console.error(`Output: ${npmCiResponse.output}`);
+    throw new Error(`npm ci failed. Exit code: ${npmCiResponse.exitCode}`);
+  }
+  console.log('npm ci completed successfully.');
+
   console.log(`Cloning repository into ${targetDir}...`);
 
   // const result = await agent.invoke({

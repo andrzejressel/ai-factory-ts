@@ -184,6 +184,16 @@ export async function runPrAgent(prUrl: string, command: string): Promise<void> 
     }
     console.log(`Checked out branch ${headBranch}.`);
 
+    // Install dependencies after pulling code
+    console.log(`Installing dependencies with npm ci in ${targetDir}...`);
+    const npmCiResponse = await sandbox.execute(`cd ${targetDir} && npm ci`);
+    if (npmCiResponse.exitCode !== 0) {
+      console.error(`npm ci failed. Exit code: ${npmCiResponse.exitCode}`);
+      console.error(`Output: ${npmCiResponse.output}`);
+      throw new Error(`npm ci failed. Exit code: ${npmCiResponse.exitCode}`);
+    }
+    console.log('npm ci completed successfully.');
+
     // 5. Create and run the deep agent
     const llmWithCustomURL = new ChatOpenAI({
       model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',

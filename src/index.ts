@@ -162,7 +162,7 @@ try {
       baseURL: 'https://integrate.api.nvidia.com/v1',
     },
   });
-  
+
   const targetDir = '/home/agent/workspace/code';
 
   console.log(`Cloning repository into ${targetDir}...`);
@@ -177,7 +177,7 @@ try {
   //         content: "Modify the vitest.config.ts and packages.json, so the '*.int.test.ts' are run as integration tests, and the rest are run as unit tests. Default npm test command should run unit tests, and npm run test:integration should run integration tests."
   //     }],
   // });
-  
+
   const agent = createDeepAgent({
     model: llmWithCustomURL,
     memory: [`${targetDir}/AGENTS.md`],

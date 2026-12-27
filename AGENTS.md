@@ -16,6 +16,8 @@ This is a TypeScript project (`ai-factory-ts`) that provides a Docker-based sand
 | `src/index-agents-update.ts`             | Entry point — runs the agent with a fixed prompt to review the codebase and update AGENTS.md if required          |
 | `src/pr-agent.ts`                        | `runPrAgent()` — takes a PR URL and command, checks out the PR's head branch, runs the agent, commits & pushes    |
 | `src/pr-main.ts`                         | Entry point for the PR-based agent — prompts for (or accepts CLI args of) a PR URL and command, runs `runPrAgent` |
+| `src/pr-merge-main.ts`                   | `runPrMergeMain()` — takes a PR URL, merges main into the PR's head branch, resolves conflicts via agent, pushes  |
+| `src/index-pr-merge-main.ts`             | Entry point — prompts for a PR URL, runs `runPrMergeMain` to merge main into the PR branch                        |
 | `src/docker-sandbox-sandbox.ts`          | `DockerSandboxSandbox` class extending `BaseSandbox` — runs commands via the `sbx` CLI                            |
 | `src/utils.ts`                           | Small helpers (chunk sizes, shell quoting)                                                                        |
 | `src/git.ts`                             | `getGitDiff()` helper — stages all changes and returns the staged git diff                                        |

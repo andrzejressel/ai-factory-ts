@@ -1,3 +1,5 @@
+import 'dotenv/config';
+
 import { runPrMergeMain } from './pr-merge-main.ts';
 import Enquirer from 'enquirer';
 import { initLangSmith } from './observability.ts';

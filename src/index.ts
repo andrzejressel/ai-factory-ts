@@ -1,3 +1,5 @@
+import 'dotenv/config';
+
 import { createDeepAgent } from 'deepagents';
 import { DockerSandboxSandbox } from './docker-sandbox-sandbox.ts';
 import { ChatOpenAI } from '@langchain/openai';

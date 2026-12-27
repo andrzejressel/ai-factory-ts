@@ -7,10 +7,7 @@ import * as z from 'zod';
 import { createAgent, toolStrategy } from 'langchain';
 import type { BaseLanguageModel } from '@langchain/core/language_models/base';
 import { shQuote } from './utils.ts';
-import { initLangSmith, traceAgent } from './observability.ts';
-
-// Initialize LangSmith observability (see src/observability.ts).
-initLangSmith();
+import { traceAgent } from './observability.ts';
 
 // System prompt for the conflict resolution agent
 const conflictResolutionInstructions = `You are a headless coding agent running in a sandboxed environment. You have access to a filesystem and can execute shell commands. Your task is to resolve git merge conflicts in the codebase. The repository has been merged with main into a PR branch and there may be conflict markers (<<<<<<<, =======, >>>>>>>) in some files. You need to resolve these conflicts by editing the files to keep the correct changes, then stage the resolved files with git add. Please ensure that you follow best practices for security and efficiency while performing your tasks. The code is stored in /home/agent/workspace/code directory`;

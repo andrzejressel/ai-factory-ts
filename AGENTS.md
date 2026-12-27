@@ -61,7 +61,7 @@ This project uses [LangSmith](https://docs.langchain.com/langsmith/observability
 
 ### Setup
 
-Set the following environment variables (obtain your API key from [smith.langchain.com](https://smith.langchain.com)):
+Set the following environment variables directly (obtain your API key from [smith.langchain.com](https://smith.langchain.com)):
 
 | Variable                                     | Purpose                                             |
 | -------------------------------------------- | --------------------------------------------------- |
@@ -69,7 +69,7 @@ Set the following environment variables (obtain your API key from [smith.langcha
 | `LANGCHAIN_TRACING_V2`                       | Set to `"true"` to enable tracing                   |
 | `LANGCHAIN_PROJECT`                          | Project name (defaults to `ai-factory-ts`)          |
 
-LangSmith is initialized once at startup via `src/observability.ts` (`initLangSmith()`).
+LangSmith tracing is automatically enabled when `LANGCHAIN_API_KEY` (or `LANGSMITH_API_KEY`) is set; no code-level initialization is required.
 
 ### Instrumenting agents
 
@@ -90,5 +90,5 @@ See `src/index.ts` for examples of instrumenting both `createAgent` (via `genera
 
 - `src/index.ts` requires an `NVIDIA_API_KEY` environment variable to run the agent (it is not needed for tests).
 - `src/git.test.ts` is a unit test that `npm test` will pick up and run; the only integration test file (`src/docker-sandbox-sandbox.int.test.ts`) is excluded by `vitest.config.ts`.
-- LangSmith observability is implemented in `src/observability.ts`. The `traceable` function comes from `langsmith/traceable` (the `langsmith` package is a transitive dependency of `@langchain/core`). New agents must be wrapped with `traceAgent`.
+- LangSmith observability is implemented in `src/observability.ts`. The `traceable` function comes from `langsmith/traceable` (the `langsmith` package is a transitive dependency of `@langchain/core`). New agents must be wrapped with `traceAgent`. Set `LANGCHAIN_API_KEY` (or `LANGSMITH_API_KEY`) and `LANGCHAIN_TRACING_V2=true` environment variables directly to enable tracing.
 - All agent entry points (`src/index.ts`, `src/pr-agent.ts`, `src/pr-merge-main.ts`) run `npm ci` after cloning/pulling the repository to ensure dependencies are installed before the agent runs.

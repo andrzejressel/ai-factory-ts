@@ -8,10 +8,7 @@ import { createAgent, toolStrategy } from 'langchain';
 import type { BaseLanguageModel } from '@langchain/core/language_models/base';
 import { shQuote } from './utils.ts';
 import { getGitDiff } from './git.ts';
-import { initLangSmith, traceAgent } from './observability.ts';
-
-// Initialize LangSmith observability (see src/observability.ts).
-initLangSmith();
+import { traceAgent } from './observability.ts';
 
 // System prompt to steer the agent to execute a user-provided command on a PR branch
 const prAgentInstructions = `You are a headless coding agent running in a sandboxed environment. You have access to a filesystem and can execute shell commands. Your task is to execute the user-provided command on the codebase that has been checked out from a pull request branch. Make the necessary changes to satisfy the command. Please ensure that you follow best practices for security and efficiency while performing your tasks. The code is stored in /home/agent/workspace/code directory`;

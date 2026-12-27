@@ -1,9 +1,5 @@
 import { runPrAgent } from './pr-agent.ts';
 import Enquirer from 'enquirer';
-import { initLangSmith } from './observability.ts';
-
-// Initialize LangSmith observability (see src/observability.ts).
-initLangSmith();
 
 async function main() {
   console.log('=== PR Agent Main ===');

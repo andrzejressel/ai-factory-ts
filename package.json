@@ -11,7 +11,8 @@
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "format": "prettier --write \"src/**/*.{ts,json}\" \"*.{json,md}\"",
     "format:check": "prettier --check \"src/**/*.{ts,json}\" \"*.{json,md}\"",
-    "preparecommit": "npm test && npm run format && npm run build"
+    "check:no-unknown": "if grep -rn 'as unknown' src/; then echo 'ERROR: \"as unknown\" type assertions are not allowed'; exit 1; else echo \"No \"as unknown\" assertions found.\"; fi",
+    "preparecommit": "npm test && npm run format && npm run check:no-unknown && npm run build"
   },
   "dependencies": {
     "@langchain/core": "^1.5.6",
@@ -27,7 +28,7 @@
     "@langchain/sandbox-standard-tests": "^2.0.1",
     "@types/node": "^26.6.12",
     "prettier": "^3.4.2",
-    "typescript": "^7.0.0",
+    "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   },
   "private": true

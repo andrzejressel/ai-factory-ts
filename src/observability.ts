@@ -18,5 +18,5 @@ export function traceAgent<TArgs, TResult>(
     // The run type is "chain" for agent invocations.
     run_type: 'chain',
   });
-  return traced as unknown as (args: TArgs) => Promise<TResult>;
+  return traced as (args: TArgs) => Promise<TResult>;
 }

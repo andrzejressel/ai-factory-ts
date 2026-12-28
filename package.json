@@ -20,7 +20,7 @@
     "deepagents": "^1.17.3",
     "enquirer": "^2.4.1",
     "langchain": "^1.6.13",
-    "octokit": "^4.0.2",
+    "octokit": "^5.0.0",
     "uuidv7": "^1.2.1"
   },
   "devDependencies": {

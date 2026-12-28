@@ -1,13 +1,10 @@
-import { createDeepAgent } from 'deepagents';
 import { DockerSandboxSandbox } from './docker-sandbox-sandbox.ts';
-import { ChatOpenAI } from '@langchain/openai';
 import { Octokit } from 'octokit';
 
-import * as z from 'zod';
-import { createAgent, toolStrategy } from 'langchain';
-import type { BaseLanguageModel } from '@langchain/core/language_models/base';
 import { shQuote } from './utils.ts';
 import { getGitDiff } from './git.ts';
+
+import { LangChainAgentServices, generateCommitInformation } from './langchain/index.ts';
 import { traceAgent } from './observability.ts';
 
 // System prompt to steer the agent to execute a user-provided command on a PR branch
@@ -32,61 +29,6 @@ function parsePrUrl(prUrl: string): { owner: string; repo: string; pullNumber: n
     repo: match[2],
     pullNumber: parseInt(match[3], 10),
   };
-}
-
-/**
- * Generates a commit title and message based on a git diff using an LLM.
- */
-async function generateCommitInformation(
-  model: BaseLanguageModel,
-  gitDiff: string
-): Promise<{ commitTitle: string; commitMessage: string }> {
-  const zodSchema = z.object({
-    commitTitle: z.string().describe('A concise and descriptive title for the commit.'),
-    commitMessage: z
-      .string()
-      .describe('A detailed message explaining the changes made in the commit.'),
-  });
-
-  const agent = createAgent({
-    model: model,
-    responseFormat: toolStrategy(zodSchema),
-    systemPrompt: `You are a headless coding agent. Your task is to generate a commit title and message based on the provided git diff. Please ensure that the commit title is concise and descriptive, and the commit message provides sufficient detail about the changes made.`,
-  });
-
-  const tracedInvoke = await traceAgent<
-    { messages: { role: string; content: string }[] },
-    {
-      structuredResponse?: {
-        commitTitle: string;
-        commitMessage: string;
-      } | null;
-      messages?: unknown[];
-    }
-  >('generateCommitInformation', async (args) => agent.invoke(args));
-
-  const result = await tracedInvoke({
-    messages: [
-      {
-        role: 'user',
-        content: `Here is the git diff:\n\n${gitDiff}\n\nPlease provide a commit title and message.`,
-      },
-    ],
-  });
-
-  console.log('Generated commit information:', result.structuredResponse);
-
-  if (result.structuredResponse === undefined) {
-    console.error('Messages from agent:', result.messages);
-    throw new Error('Failed to generate commit information. The structured response is undefined.');
-  }
-
-  if (result.structuredResponse === null) {
-    console.error('Messages from agent:', result.messages);
-    throw new Error('Failed to generate commit information. The structured response is null.');
-  }
-
-  return result.structuredResponse;
 }
 
 /**
@@ -161,6 +103,8 @@ export async function runPrAgent(prUrl: string, command: string): Promise<void> 
   });
   console.log('Sandbox created.');
 
+  const services = new LangChainAgentServices(sandbox);
+
   try {
     const targetDir = '/home/agent/workspace/code';
     const cloneUrl = `https://github.com/${headOwner}/${headRepoName}.git`;
@@ -209,27 +153,9 @@ export async function runPrAgent(prUrl: string, command: string): Promise<void> 
     console.log('npm ci completed successfully.');
 
     // 5. Create and run the deep agent
-    const llmWithCustomURL = new ChatOpenAI({
-      model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-      temperature: 1,
-      topP: 0.95,
-      maxCompletionTokens: 16384,
-      configuration: {
-        apiKey:
-          process.env['NVIDIA_API_KEY'] ||
-          (() => {
-            throw new Error('NVIDIA_API_KEY environment variable is not set');
-          })(),
-        baseURL: 'https://integrate.api.nvidia.com/v1',
-      },
-    });
-
-    const agent = createDeepAgent({
-      model: llmWithCustomURL,
-      memory: [`${targetDir}/AGENTS.md`],
-      backend: sandbox,
-      systemPrompt: prAgentInstructions,
-    });
+    const agent = services.deepAgentFactory.createDeepAgent(prAgentInstructions, [
+      `${targetDir}/AGENTS.md`,
+    ]);
 
     console.log('Invoking agent with command...');
 
@@ -238,7 +164,8 @@ export async function runPrAgent(prUrl: string, command: string): Promise<void> 
       unknown
     >('deepAgentResearch', async (args) => {
       const chunks: unknown[] = [];
-      for await (const chunk of await agent.stream(args, { streamMode: 'updates' })) {
+      const stream = await agent.stream(args);
+      for await (const chunk of stream) {
         chunks.push(chunk);
         console.log('Received chunk:', chunk);
       }
@@ -270,8 +197,9 @@ export async function runPrAgent(prUrl: string, command: string): Promise<void> 
 
     // 8. Generate commit information
     const { commitTitle, commitMessage } = await generateCommitInformation(
-      llmWithCustomURL,
-      gitDiff
+      services,
+      gitDiff,
+      false
     );
     console.log('Generated commit title:', commitTitle);
     console.log('Generated commit message:', commitMessage);

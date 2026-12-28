@@ -1,14 +1,12 @@
-import { createDeepAgent } from 'deepagents';
 import { DockerSandboxSandbox } from './docker-sandbox-sandbox.ts';
-import { ChatOpenAI } from '@langchain/openai';
 import { Octokit } from 'octokit';
 
 import * as z from 'zod';
-import { createAgent, toolStrategy } from 'langchain';
-import type { BaseLanguageModel } from '@langchain/core/language_models/base';
 import Enquirer from 'enquirer';
 import { shQuote } from './utils.ts';
 import { getGitDiff } from './git.ts';
+
+import { LangChainAgentServices, generateCommitInformation } from './langchain/index.ts';
 import { traceAgent } from './observability.ts';
 
 // System prompt to steer the agent to be an expert researcher
@@ -18,7 +16,6 @@ const researchInstructions = `You are a headless coding agent running in sandbox
 //     directories: z.array(z.string()).describe("List of directories in the root directory"),
 //     files: z.array(z.string()).describe("List of files in the root directory"),
 // });
-//
 
 async function cloneRepository(
   sandbox: DockerSandboxSandbox,
@@ -31,62 +28,6 @@ async function cloneRepository(
       `Failed to clone repository. Exit code: ${commandResponse.exitCode}. Output: ${commandResponse.output}`
     );
   }
-}
-
-async function generateCommitInformation(
-  model: BaseLanguageModel,
-  gitDiff: string
-): Promise<{ commitTitle: string; commitMessage: string; branchName: string }> {
-  const zodSchema = z.object({
-    commitTitle: z.string().describe('A concise and descriptive title for the commit.'),
-    commitMessage: z
-      .string()
-      .describe('A detailed message explaining the changes made in the commit.'),
-    branchName: z
-      .string()
-      .describe('The name of the branch to which the commit should be applied.'),
-  });
-
-  const agent = createAgent({
-    model: model,
-    responseFormat: toolStrategy(zodSchema),
-    systemPrompt: `You are a headless coding agent. Your task is to generate a commit title and message based on the provided git diff. Please ensure that the commit title is concise and descriptive, and the commit message provides sufficient detail about the changes made.`,
-  });
-
-  const tracedInvoke = await traceAgent<
-    { messages: { role: string; content: string }[] },
-    {
-      structuredResponse?: {
-        commitTitle: string;
-        commitMessage: string;
-        branchName: string;
-      } | null;
-      messages?: unknown[];
-    }
-  >('generateCommitInformation', async (args) => agent.invoke(args));
-
-  const result = await tracedInvoke({
-    messages: [
-      {
-        role: 'user',
-        content: `Here is the git diff:\n\n${gitDiff}\n\nPlease provide a commit title, message, and branch name.`,
-      },
-    ],
-  });
-
-  console.log('Generated commit information:', result.structuredResponse);
-
-  if (result.structuredResponse === undefined) {
-    console.error('Messages from agent:', result.messages);
-    throw new Error('Failed to generate commit information. The structured response is undefined.');
-  }
-
-  if (result.structuredResponse === null) {
-    console.error('Messages from agent:', result.messages);
-    throw new Error('Failed to generate commit information. The structured response is null.');
-  }
-
-  return result.structuredResponse;
 }
 
 /**
@@ -155,32 +96,11 @@ console.log('Creating sandbox...');
 const sandbox = await DockerSandboxSandbox.create({
   kit: 'docker.io/lohn/sbx-kit-nodejs:1.0.1',
 });
-console.log('Sandbox created. Starting agent...');
+console.log('Sandbox created. Starting agent.');
+
+const services = new LangChainAgentServices(sandbox);
 
 try {
-  // const llmWithCustomURL = new ChatOpenAI({
-  //     model: "gpt-oss:20b",
-  //     configuration: {
-  //         apiKey: "ollama",
-  //         baseURL: "http://localhost:11434/v1/",
-  //     },
-  // });
-
-  const llmWithCustomURL = new ChatOpenAI({
-    model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-    temperature: 1,
-    topP: 0.95,
-    maxCompletionTokens: 16384,
-    configuration: {
-      apiKey:
-        process.env['NVIDIA_API_KEY'] ||
-        (() => {
-          throw new Error('NVIDIA_API_KEY environment variable is not set');
-        })(),
-      baseURL: 'https://integrate.api.nvidia.com/v1',
-    },
-  });
-
   const targetDir = '/home/agent/workspace/code';
 
   console.log(`Cloning repository into ${targetDir}...`);
@@ -198,19 +118,9 @@ try {
 
   console.log(`Cloning repository into ${targetDir}...`);
 
-  // const result = await agent.invoke({
-  //     messages: [{
-  //         role: "user",
-  //         content: "Modify the vitest.config.ts and packages.json, so the '*.int.test.ts' are run as integration tests, and the rest are run as unit tests. Default npm test command should run unit tests, and npm run test:integration should run integration tests."
-  //     }],
-  // });
-
-  const agent = createDeepAgent({
-    model: llmWithCustomURL,
-    memory: [`${targetDir}/AGENTS.md`],
-    backend: sandbox,
-    systemPrompt: researchInstructions,
-  });
+  const agent = services.deepAgentFactory.createDeepAgent(researchInstructions, [
+    `${targetDir}/AGENTS.md`,
+  ]);
 
   console.log('Invoking agent with user-provided message...');
 
@@ -218,7 +128,8 @@ try {
     'deepAgentResearch',
     async (args) => {
       const chunks: unknown[] = [];
-      for await (const chunk of await agent.stream(args, { streamMode: 'updates' })) {
+      const stream = await agent.stream(args);
+      for await (const chunk of stream) {
         chunks.push(chunk);
         console.log('Received chunk:', chunk);
       }
@@ -235,8 +146,6 @@ try {
     ],
   });
 
-  // console.log(result)
-
   console.log('Formatting code before commit...');
   const formatResponse = await sandbox.execute(`cd /home/agent/workspace/code && npm run format`);
   if (formatResponse.exitCode !== 0) {
@@ -250,13 +159,19 @@ try {
   console.log('Git diff after agent modifications:\n', gitDiff);
 
   const { commitTitle, commitMessage, branchName } = await generateCommitInformation(
-    llmWithCustomURL,
-    gitDiff
+    services,
+    gitDiff,
+    true
   );
   console.log('Generated commit title:', commitTitle);
   console.log('Generated commit message:', commitMessage);
-  const trimmedBranchName = branchName.trim();
+
+  const trimmedBranchName = (branchName ?? '').trim();
   console.log('Generated branch name:', trimmedBranchName);
+
+  if (!trimmedBranchName) {
+    throw new Error('Failed to generate commit information. The branch name is missing.');
+  }
 
   if (trimmedBranchName.toLowerCase() === 'main') {
     throw new Error('Proposed branch name is "main". Refusing to commit directly to main.');
@@ -295,6 +210,5 @@ try {
 //         {role: "user", content: result.messages[result.messages.length - 1].content}
 //     ]
 // })
-//
 
 // console.log(result2.structuredResponse);

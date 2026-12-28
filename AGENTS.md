@@ -4,7 +4,7 @@
 
 This is a TypeScript project (`ai-factory-ts`) that provides a Docker-based sandbox implementation for running agent code. It uses:
 
-- **deepagents** / **langchain** for agent orchestration
+- **deepagents** / **langchain** for agent orchestration (accessed through the `src/langchain/` abstraction layer — entry points do not import LangChain directly)
 - **vitest** for testing
 - **TypeScript** (ES modules)
 
@@ -18,6 +18,11 @@ This is a TypeScript project (`ai-factory-ts`) that provides a Docker-based sand
 | `src/pr-main.ts`                         | Entry point for the PR-based agent — prompts for (or accepts CLI args of) a PR URL and command, runs `runPrAgent` |
 | `src/pr-merge-main.ts`                   | `runPrMergeMain()` — takes a PR URL, merges main into the PR's head branch, resolves conflicts via agent, pushes  |
 | `src/index-pr-merge-main.ts`             | Entry point — prompts for a PR URL, runs `runPrMergeMain` to merge main into the PR branch                        |
+| `src/langchain/`                         | LangChain abstraction layer — hides LangChain behind project-owned interfaces                                     |
+| `src/langchain/interfaces.ts`            | Project-owned interfaces (`AgentServices`, `DeepAgentFactory`, `StructuredAgentFactory`, etc.)                    |
+| `src/langchain/implementation.ts`        | LangChain-backed implementation (`ChatOpenAI`, `createAgent`, `createDeepAgent`, etc.) — single import point      |
+| `src/langchain/commit-information.ts`    | Reusable `generateCommitInformation()` consolidating previously duplicated logic across entry points              |
+| `src/langchain/index.ts`                 | Public barrel export for the abstraction layer                                                                    |
 | `src/docker-sandbox-sandbox.ts`          | `DockerSandboxSandbox` class extending `BaseSandbox` — runs commands via the `sbx` CLI                            |
 | `src/utils.ts`                           | Small helpers (chunk sizes, shell quoting)                                                                        |
 | `src/git.ts`                             | `getGitDiff()` helper — stages all changes and returns the staged git diff                                        |
@@ -55,6 +60,48 @@ Do not attempt to run `*.int.test.ts` files here. They will fail or hang in the 
 - `npm run format` — formats code using Prettier
 - `npm run format:check` — checks code formatting using Prettier (CI)
 - `npm run preparecommit` — runs tests, reformats, and compiles TypeScript. **Agents must run this before finishing work.**
+
+## LangChain Abstraction Layer
+
+LangChain usage is encapsulated behind project-owned interfaces in `src/langchain/`. This allows swapping or mocking the underlying LangChain implementation without touching call sites.
+
+### Architecture
+
+| Layer          | File                              | Responsibility                                                                        |
+| -------------- | --------------------------------- | ------------------------------------------------------------------------------------- |
+| Interfaces     | `src/langchain/interfaces.ts`     | Project-owned interfaces — no LangChain types leak to consumers                       |
+| Implementation | `src/langchain/implementation.ts` | Single place importing `ChatOpenAI`, `createAgent`, `toolStrategy`, `createDeepAgent` |
+| Public API     | `src/langchain/index.ts`          | Barrel export — consumers import from here                                            |
+
+### Interfaces
+
+- `LanguageModelFactory` — creates chat language models (`createChatModel`)
+- `StructuredAgentFactory` — creates agents returning structured output (`createStructuredAgent`)
+- `DeepAgentFactory` — creates streaming deep agents (`createDeepAgent`)
+- `AgentServices` — high-level facade combining all three factories
+
+### Usage
+
+Entry points construct `LangChainAgentServices` once and pass it to workflows:
+
+```ts
+import { LangChainAgentServices } from './langchain/index.ts';
+
+const services = new LangChainAgentServices(sandbox);
+
+// Structured output agent
+const agent = services.structuredAgentFactory.createStructuredAgent(schema, systemPrompt);
+const result = await agent({ messages: [...] });
+
+// Streaming deep agent
+const deepAgent = services.deepAgentFactory.createDeepAgent(systemPrompt, memoryPaths);
+const stream = await deepAgent.stream({ messages: [...] });
+for await (const chunk of stream) { ... }
+```
+
+### Rule
+
+**No file outside `src/langchain/` may import LangChain directly.** All LangChain imports (`@langchain/openai`, `langchain`, `deepagents`, `@langchain/core`) live exclusively in `src/langchain/implementation.ts`.
 
 ## Observability (LangSmith)
 

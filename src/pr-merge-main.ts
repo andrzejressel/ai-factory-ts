@@ -1,12 +1,9 @@
-import { createDeepAgent } from 'deepagents';
 import { DockerSandboxSandbox } from './docker-sandbox-sandbox.ts';
-import { ChatOpenAI } from '@langchain/openai';
 import { Octokit } from 'octokit';
 
-import * as z from 'zod';
-import { createAgent, toolStrategy } from 'langchain';
-import type { BaseLanguageModel } from '@langchain/core/language_models/base';
 import { shQuote } from './utils.ts';
+
+import { LangChainAgentServices } from './langchain/index.ts';
 import { traceAgent } from './observability.ts';
 
 // System prompt for the conflict resolution agent
@@ -47,65 +44,6 @@ async function cloneRepository(
       `Failed to clone repository. Exit code: ${commandResponse.exitCode}. Output: ${commandResponse.output}`
     );
   }
-}
-
-/**
- * Generates a commit title, message, and branch name based on a git diff using an LLM.
- */
-async function generateCommitInformation(
-  model: BaseLanguageModel,
-  gitDiff: string
-): Promise<{ commitTitle: string; commitMessage: string; branchName: string }> {
-  const zodSchema = z.object({
-    commitTitle: z.string().describe('A concise and descriptive title for the commit.'),
-    commitMessage: z
-      .string()
-      .describe('A detailed message explaining the changes made in the commit.'),
-    branchName: z
-      .string()
-      .describe('The name of the branch to which the commit should be applied.'),
-  });
-
-  const agent = createAgent({
-    model: model,
-    responseFormat: toolStrategy(zodSchema),
-    systemPrompt: `You are a headless coding agent. Your task is to generate a commit title and message based on the provided git diff. Please ensure that the commit title is concise and descriptive, and the commit message provides sufficient detail about the changes made.`,
-  });
-
-  const tracedInvoke = await traceAgent<
-    { messages: { role: string; content: string }[] },
-    {
-      structuredResponse?: {
-        commitTitle: string;
-        commitMessage: string;
-        branchName: string;
-      } | null;
-      messages?: unknown[];
-    }
-  >('generateCommitInformation', async (args) => agent.invoke(args));
-
-  const result = await tracedInvoke({
-    messages: [
-      {
-        role: 'user',
-        content: `Here is the git diff:\n\n${gitDiff}\n\nPlease provide a commit title, message, and branch name.`,
-      },
-    ],
-  });
-
-  console.log('Generated commit information:', result.structuredResponse);
-
-  if (result.structuredResponse === undefined) {
-    console.error('Messages from agent:', result.messages);
-    throw new Error('Failed to generate commit information. The structured response is undefined.');
-  }
-
-  if (result.structuredResponse === null) {
-    console.error('Messages from agent:', result.messages);
-    throw new Error('Failed to generate commit information. The structured response is null.');
-  }
-
-  return result.structuredResponse;
 }
 
 /**
@@ -162,6 +100,8 @@ export async function runPrMergeMain(prUrl: string): Promise<void> {
     kit: 'docker.io/lohn/sbx-kit-nodejs:1.0.1',
   });
   console.log('Sandbox created.');
+
+  const services = new LangChainAgentServices(sandbox);
 
   try {
     const targetDir = '/home/agent/workspace/code';
@@ -220,27 +160,10 @@ export async function runPrMergeMain(prUrl: string): Promise<void> {
 
       // 6. Run agent to resolve conflicts
       console.log('Running agent to resolve merge conflicts...');
-      const llmWithCustomURL = new ChatOpenAI({
-        model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-        temperature: 1,
-        topP: 0.95,
-        maxCompletionTokens: 16384,
-        configuration: {
-          apiKey:
-            process.env['NVIDIA_API_KEY'] ||
-            (() => {
-              throw new Error('NVIDIA_API_KEY environment variable is not set');
-            })(),
-          baseURL: 'https://integrate.api.nvidia.com/v1',
-        },
-      });
 
-      const agent = createDeepAgent({
-        model: llmWithCustomURL,
-        memory: [`${targetDir}/AGENTS.md`],
-        backend: sandbox,
-        systemPrompt: conflictResolutionInstructions,
-      });
+      const agent = services.deepAgentFactory.createDeepAgent(conflictResolutionInstructions, [
+        `${targetDir}/AGENTS.md`,
+      ]);
 
       console.log('Invoking agent to resolve conflicts...');
 
@@ -249,7 +172,8 @@ export async function runPrMergeMain(prUrl: string): Promise<void> {
         unknown
       >('deepAgentResearch', async (args) => {
         const chunks: unknown[] = [];
-        for await (const chunk of await agent.stream(args, { streamMode: 'updates' })) {
+        const stream = await agent.stream(args);
+        for await (const chunk of stream) {
           chunks.push(chunk);
           console.log('Received chunk:', chunk);
         }

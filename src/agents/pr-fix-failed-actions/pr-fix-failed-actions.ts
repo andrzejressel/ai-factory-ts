@@ -53,10 +53,13 @@ async function cloneRepository(
 
 /**
  * Generates a commit title and message based on a git diff using an LLM.
+ * The original prompt is appended to the commit message so it is preserved
+ * in the commit description.
  */
 async function generateCommitInformation(
   model: BaseLanguageModel,
-  gitDiff: string
+  gitDiff: string,
+  originalPrompt: string
 ): Promise<{ commitTitle: string; commitMessage: string }> {
   const zodSchema = z.object({
     commitTitle: z.string().describe('A concise and descriptive title for the commit.'),
@@ -103,7 +106,47 @@ async function generateCommitInformation(
     throw new Error('Failed to generate commit information. The structured response is null.');
   }
 
-  return result.structuredResponse;
+  // Append the original prompt to the commit message so it is preserved in the commit description.
+  const commitMessageWithPrompt = `${result.structuredResponse.commitMessage}\n\n## Original Prompt\n\n${originalPrompt}`;
+
+  return {
+    commitTitle: result.structuredResponse.commitTitle,
+    commitMessage: commitMessageWithPrompt,
+  };
+}
+
+/**
+ * Updates the pull request title and description on GitHub after changes are pushed.
+ * Regenerates the PR description to reflect the latest commit.
+ * The original command is kept only in the commit description, not in the PR description.
+ */
+async function updatePrDescription(
+  octokit: Octokit,
+  owner: string,
+  repo: string,
+  pullNumber: number,
+  commitTitle: string,
+  commitMessage: string
+): Promise<void> {
+  const prBody = [
+    `## Summary`,
+    ``,
+    commitMessage,
+    ``,
+    `## Changes`,
+    ``,
+    `This pull request was updated automatically by the headless coding agent based on the failed actions logs.`,
+  ].join('\n');
+
+  await octokit.rest.pulls.update({
+    owner,
+    repo,
+    pull_number: pullNumber,
+    title: commitTitle,
+    body: prBody,
+  });
+
+  console.log('Pull request title and description updated.');
 }
 
 /**
@@ -421,10 +464,11 @@ export async function runPrFixFailedActions(prUrl: string): Promise<void> {
     const gitDiff = await getGitDiff(sandbox);
     console.log('Git diff after agent modifications:\n', gitDiff);
 
-    // 9. Generate commit information
+    // 9. Generate commit information (includes original prompt in commit message)
     const { commitTitle, commitMessage } = await generateCommitInformation(
       llmWithCustomURL,
-      gitDiff
+      gitDiff,
+      command
     );
     console.log('Generated commit title:', commitTitle);
     console.log('Generated commit message:', commitMessage);
@@ -438,6 +482,9 @@ export async function runPrFixFailedActions(prUrl: string): Promise<void> {
       console.error(`Output: ${commitResponse.output}`);
       throw new Error(`Failed to commit and push changes. Exit code: ${commitResponse.exitCode}`);
     }
+
+    // 11. Update PR title and description on GitHub after changes are pushed
+    await updatePrDescription(octokit, owner, repo, pullNumber, commitTitle, commitMessage);
 
     console.log(
       `Successfully committed and pushed to branch ${headBranch} on ${headOwner}/${headRepoName}.`

@@ -106,14 +106,13 @@ async function generateCommitInformation(
 }
 
 /**
- * Creates a pull request on GitHub that includes the original user prompt
- * in the PR description so reviewers know what task the agent was asked to do.
+ * Creates a pull request on GitHub with the commit message as the PR description.
+ * The original user prompt is kept only in the commit description, not in the PR description.
  */
 async function createPullRequest(
   branchName: string,
   commitTitle: string,
-  commitMessage: string,
-  originalPrompt: string
+  commitMessage: string
 ): Promise<void> {
   const repoOwner = 'andrzejressel';
   const repoName = 'ai-factory-ts';
@@ -131,10 +130,6 @@ async function createPullRequest(
     `## Summary`,
     ``,
     commitMessage,
-    ``,
-    `## Original Prompt`,
-    ``,
-    `> ${originalPrompt.replace(/\n/g, '\n> ')}`,
     ``,
     `## Changes`,
     ``,
@@ -263,7 +258,7 @@ async function main(): Promise<void> {
       throw new Error(`Failed to commit changes. Exit code: ${commandResponse1.exitCode}`);
     }
 
-    await createPullRequest(trimmedBranchName, commitTitle, commitMessage, agentsUpdatePrompt);
+    await createPullRequest(trimmedBranchName, commitTitle, commitMessage);
   } catch (error) {
     console.error('=== WORKFLOW FAILED ===');
     console.error(error);

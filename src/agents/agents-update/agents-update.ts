@@ -1,6 +1,6 @@
 import { createDeepAgent } from 'deepagents';
 import { DockerSandboxSandbox } from '../../docker-sandbox-sandbox.ts';
-import { ChatOpenAI } from '@langchain/openai';
+import { createSharedModel } from '../../llm.ts';
 import { Octokit } from 'octokit';
 
 import * as z from 'zod';
@@ -173,20 +173,7 @@ export async function runAgentsUpdateAgent(): Promise<void> {
     console.log('Sandbox created. Starting agent...');
 
     try {
-      const llmWithCustomURL = new ChatOpenAI({
-        model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-        temperature: 1,
-        topP: 0.95,
-        maxCompletionTokens: 16384,
-        configuration: {
-          apiKey:
-            process.env['NVIDIA_API_KEY'] ||
-            (() => {
-              throw new Error('NVIDIA_API_KEY environment variable is not set');
-            })(),
-          baseURL: 'https://integrate.api.nvidia.com/v1',
-        },
-      });
+      const llmWithCustomURL = createSharedModel();
 
       const targetDir = '/home/agent/workspace/code';
 

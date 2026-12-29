@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The **AGENTS.md Update Agent** is a headless coding agent that reviews the codebase and ensures `AGENTS.md` stays up to date. It runs inside a Docker sandbox, explores the repository structure, reads key source files, compares them against the current `AGENTS.md`, and updates `AGENTS.md` if discrepancies are found. It then commits and pushes the change to a new branch and opens a pull request.
+The **AGENTS.md Update Agent** is a headless coding agent that reviews the codebase and ensures `AGENTS.md` stays up to date. It runs inside a Docker sandbox, explores the repository structure, reads key source files, compares them against all `AGENTS.md` files (root and nested under `src/agents/*/`), and updates them if discrepancies are found. It then commits and pushes the change to a new branch and opens a pull request.
 
 ## Entry point
 
@@ -16,15 +16,16 @@ The **AGENTS.md Update Agent** is a headless coding agent that reviews the codeb
 4. **Creates a deep agent** (`createDeepAgent`) with:
    - LLM: `nvidia/nemotron-3.5-super-vl-120b-a12b` via NVIDIA API (`NVIDIA_API_KEY` env var required).
    - System prompt: `researchInstructions` — steers the agent as a headless coding agent in a sandboxed environment.
-   - Memory: `AGENTS.md` from the target directory.
+   - Memory: `AGENTS.md` from the root and nested `AGENTS.md` files under `src/agents/*/`.
    - Backend: the Docker sandbox.
 5. **Invokes the agent** with a fixed prompt (`agentsUpdatePrompt`) that instructs it to:
-   - Read the current `AGENTS.md`.
+   - Read the current root `AGENTS.md`.
+   - Find and read all nested `AGENTS.md` files under `src/agents/*/`.
    - Explore the codebase structure (`src/` directory and other relevant files).
    - Read key source files (`src/index.ts`, `src/pr-agent.ts`, `src/pr-main.ts`, `src/docker-sandbox-sandbox.ts`, `src/git.ts`, `src/utils.ts`, `package.json`, `tsconfig.json`, `vitest.config.ts`, `vitest.integration.config.ts`).
-   - Compare `AGENTS.md` against the actual state of the codebase (key file descriptions, test instructions, new files/scripts/dependencies, stale notes).
-   - Update `AGENTS.md` if out of date; make no changes if already accurate.
-   - Only modify `AGENTS.md` — do not change any other files.
+   - Compare each `AGENTS.md` against the actual state of the codebase (key file descriptions, test instructions, new files/scripts/dependencies, stale notes).
+   - Update any `AGENTS.md` if out of date; make no changes if already accurate.
+   - Only modify `AGENTS.md` files — do not change any other files.
    Invocation is wrapped with `traceAgent('deepAgentResearch', ...)` for LangSmith observability.
 6. **Formats the code** by running `npm run format` inside the sandbox.
 7. **Computes the git diff** (stages all changes via `git add -A`, then `git diff --cached`).
@@ -36,7 +37,7 @@ The **AGENTS.md Update Agent** is a headless coding agent that reviews the codeb
 
 ## What it changes
 
-- Modifies only `AGENTS.md` (at the repository root) to reflect the current state of the codebase.
+- Modifies `AGENTS.md` files (root at repository root and nested under `src/agents/*/`) to reflect the current state of the codebase.
 - Runs `npm run format` (Prettier) to format changed files.
 - Commits all staged changes to a new branch and pushes to `origin`.
 - Opens a GitHub pull request from the new branch against `main`.

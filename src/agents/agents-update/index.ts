@@ -16,22 +16,24 @@ const researchInstructions = `You are a headless coding agent running in sandbox
 
 // Fixed prompt: instruct the agent to review the codebase and update AGENTS.md if required
 const agentsUpdatePrompt = `
-You are tasked with reviewing the codebase at /home/agent/workspace/code and ensuring that AGENTS.md is up to date.
+You are tasked with reviewing the codebase at /home/agent/workspace/code and ensuring that all AGENTS.md files are up to date — this includes the root AGENTS.md and any nested AGENTS.md files under src/agents/*/.
 
 Please do the following:
 
-1. Read the current AGENTS.md file.
-2. Explore the codebase structure — list the src/ directory and any other relevant directories and files.
-3. Read key source files (src/index.ts, src/pr-agent.ts, src/pr-main.ts, src/docker-sandbox-sandbox.ts, src/git.ts, src/utils.ts, package.json, tsconfig.json, vitest.config.ts, vitest.integration.config.ts) to understand what the project does and how it works.
-4. Compare the current AGENTS.md against the actual state of the codebase:
+1. Read the current root AGENTS.md file.
+2. Find and read all nested AGENTS.md files under src/agents/*/ (e.g. src/agents/research/AGENTS.md, src/agents/agents-update/AGENTS.md, src/agents/pr-agent/AGENTS.md, src/agents/pr-merge-main/AGENTS.md, src/agents/pr-fix-failed-actions/AGENTS.md).
+3. Explore the codebase structure — list the src/ directory and any other relevant directories and files.
+4. Read key source files (src/index.ts, src/pr-agent.ts, src/pr-main.ts, src/docker-sandbox-sandbox.ts, src/git.ts, src/utils.ts, package.json, tsconfig.json, vitest.config.ts, vitest.integration.config.ts) to understand what the project does and how it works.
+5. Compare each AGENTS.md against the actual state of the codebase:
    - Are all key files listed with accurate descriptions?
    - Are the "Running Tests" instructions still correct?
    - Are there any new files, scripts, or dependencies that should be documented?
    - Are there any notes that are no longer accurate?
-5. If AGENTS.md is out of date, update it to reflect the current state of the codebase. Be concise but complete — follow the existing format (sections, tables, code blocks).
-6. If AGENTS.md is already accurate, make no changes.
+   - For nested AGENTS.md files: do they accurately describe their respective agent's entry point, purpose, behavior, and dependencies?
+6. If any AGENTS.md is out of date, update it to reflect the current state of the codebase. Be concise but complete — follow the existing format (sections, tables, code blocks).
+7. If all AGENTS.md files are already accurate, make no changes.
 
-Only modify AGENTS.md. Do not change any other files.
+Only modify AGENTS.md files (root and nested under src/agents/*/). Do not change any other files.
 `;
 
 async function cloneRepository(
@@ -190,7 +192,14 @@ async function main(): Promise<void> {
 
     const agent = createDeepAgent({
       model: llmWithCustomURL,
-      memory: [`${targetDir}/AGENTS.md`],
+      memory: [
+        `${targetDir}/AGENTS.md`,
+        `${targetDir}/src/agents/research/AGENTS.md`,
+        `${targetDir}/src/agents/agents-update/AGENTS.md`,
+        `${targetDir}/src/agents/pr-agent/AGENTS.md`,
+        `${targetDir}/src/agents/pr-merge-main/AGENTS.md`,
+        `${targetDir}/src/agents/pr-fix-failed-actions/AGENTS.md`,
+      ],
       backend: sandbox,
       systemPrompt: researchInstructions,
     });

@@ -10,6 +10,7 @@ import { shQuote } from '../../utils.ts';
 import { updatePrDescription, getPrDiff } from '../../git.ts';
 import { traceAgent } from '../../observability.ts';
 import { getSandboxKit, getSandboxNetworkUrls } from '../../config.ts';
+import { createPostgresCheckpointer } from '../../langgraph-postgres-checkpointer.ts';
 
 // System prompt for the conflict resolution agent
 const conflictResolutionInstructions = `You are a headless coding agent running in a sandboxed environment. You have access to a filesystem and can execute shell commands. Your task is to resolve git merge conflicts in the codebase. The repository has been merged with main into a PR branch and there may be conflict markers (<<<<<<<, =======, >>>>>>>) in some files. You need to resolve these conflicts by editing the files to keep the correct changes, then stage the resolved files with git add. Please ensure that you follow best practices for security and efficiency while performing your tasks. The code is stored in /home/agent/workspace/code directory`;
@@ -211,6 +212,11 @@ export async function runPrMergeMain(prUrl: string): Promise<void> {
     }
     console.log('npm ci completed successfully.');
 
+    const checkpointer = createPostgresCheckpointer(
+      process.env['POSTGRES_CONNECTION_STRING'] ||
+        'postgresql://langgraph:langgraph@localhost:5432/langgraph'
+    );
+
     // 5. Fetch base branch and merge it into the head branch
     console.log(`Fetching and merging ${baseBranch} into ${headBranch}...`);
     const fetchResponse = await sandbox.execute(
@@ -245,6 +251,7 @@ export async function runPrMergeMain(prUrl: string): Promise<void> {
         memory: [`${targetDir}/AGENTS.md`],
         backend: sandbox,
         systemPrompt: conflictResolutionInstructions,
+        checkpointer,
       });
 
       console.log('Invoking agent to resolve conflicts...');

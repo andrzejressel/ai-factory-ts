@@ -10,6 +10,7 @@ import { shQuote } from '../../utils.ts';
 import { getGitDiff, getPrDiff, updatePrDescription } from '../../git.ts';
 import { traceAgent } from '../../observability.ts';
 import { getSandboxKit, getSandboxNetworkUrls } from '../../config.ts';
+import { createPostgresCheckpointer } from '../../langgraph-postgres-checkpointer.ts';
 
 // System prompt to steer the agent to execute a user-provided command on a PR branch
 const prAgentInstructions = `You are a headless coding agent running in a sandboxed environment. You have access to a filesystem and can execute shell commands. Your task is to execute the user-provided command on the codebase that has been checked out from a pull request branch. Make the necessary changes to satisfy the command. Please ensure that you follow best practices for security and efficiency while performing your tasks. The code is stored in /home/agent/workspace/code directory`;
@@ -181,6 +182,11 @@ export async function runPrAgent(prUrl: string, command: string): Promise<void> 
     const targetDir = '/home/agent/workspace/code';
     const cloneUrl = `https://github.com/${headOwner}/${headRepoName}.git`;
 
+    const checkpointer = createPostgresCheckpointer(
+      process.env['POSTGRES_CONNECTION_STRING'] ||
+        'postgresql://langgraph:langgraph@localhost:5432/langgraph'
+    );
+
     console.log(`Cloning ${cloneUrl} into ${targetDir}...`);
     await cloneRepository(sandbox, cloneUrl, targetDir);
     console.log('Repository cloned successfully.');
@@ -232,6 +238,7 @@ export async function runPrAgent(prUrl: string, command: string): Promise<void> 
       memory: [`${targetDir}/AGENTS.md`],
       backend: sandbox,
       systemPrompt: prAgentInstructions,
+      checkpointer,
     });
 
     console.log('Invoking agent with command...');

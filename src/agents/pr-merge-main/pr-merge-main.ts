@@ -7,10 +7,10 @@ import * as z from 'zod';
 import { createAgent, toolStrategy } from 'langchain';
 import type { BaseLanguageModel } from '@langchain/core/language_models/base';
 import { shQuote } from '../../utils.ts';
+import { updatePrDescription, getPrDiff } from '../../git.ts';
 import { traceAgent } from '../../observability.ts';
 import { getSandboxKit, getSandboxNetworkUrls } from '../../config.ts';
 import { createPostgresCheckpointer } from '../../langgraph-postgres-checkpointer.ts';
-import { getPrDiff } from '../../git.ts';
 
 // System prompt for the conflict resolution agent
 const conflictResolutionInstructions = `You are a headless coding agent running in a sandboxed environment. You have access to a filesystem and can execute shell commands. Your task is to resolve git merge conflicts in the codebase. The repository has been merged with main into a PR branch and there may be conflict markers (<<<<<<<, =======, >>>>>>>) in some files. You need to resolve these conflicts by editing the files to keep the correct changes, then stage the resolved files with git add. Please ensure that you follow best practices for security and efficiency while performing your tasks. The code is stored in /home/agent/workspace/code directory`;
@@ -119,40 +119,6 @@ async function generateCommitInformation(
     commitMessage: commitMessageWithPrompt,
     branchName: result.structuredResponse.branchName,
   };
-}
-
-/**
- * Updates the pull request title and description on GitHub after changes are pushed.
- * Regenerates the PR description to reflect the latest commit.
- * The original merge context is kept only in the commit description, not in the PR description.
- */
-async function updatePrDescription(
-  octokit: Octokit,
-  owner: string,
-  repo: string,
-  pullNumber: number,
-  commitTitle: string,
-  commitMessage: string
-): Promise<void> {
-  const prBody = [
-    `## Summary`,
-    ``,
-    commitMessage,
-    ``,
-    `## Changes`,
-    ``,
-    `This pull request was updated automatically by the headless coding agent after merging main into the PR branch.`,
-  ].join('\n');
-
-  await octokit.rest.pulls.update({
-    owner,
-    repo,
-    pull_number: pullNumber,
-    title: commitTitle,
-    body: prBody,
-  });
-
-  console.log('Pull request title and description updated.');
 }
 
 /**
@@ -399,7 +365,16 @@ export async function runPrMergeMain(prUrl: string): Promise<void> {
     }
 
     // 8. Update PR title and description on GitHub after changes are pushed
-    await updatePrDescription(octokit, owner, repo, pullNumber, commitTitle, commitMessage);
+    // The PR title and description are generated from the full PR diff (base..head).
+    await updatePrDescription(
+      llmWithCustomURL,
+      octokit,
+      owner,
+      repo,
+      pullNumber,
+      baseBranch,
+      headBranch
+    );
 
     console.log(
       `Successfully merged ${baseBranch} into ${headBranch} and pushed to ${headOwner}/${headRepoName}.`

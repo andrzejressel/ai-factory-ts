@@ -7,7 +7,7 @@ import * as z from 'zod';
 import { createAgent, toolStrategy } from 'langchain';
 import type { BaseLanguageModel } from '@langchain/core/language_models/base';
 import { shQuote } from '../../utils.ts';
-import { getGitDiff, getPrDiff } from '../../git.ts';
+import { getGitDiff, getPrDiff, updatePrDescription } from '../../git.ts';
 import { traceAgent } from '../../observability.ts';
 import { getSandboxKit, getSandboxNetworkUrls } from '../../config.ts';
 import { createPostgresCheckpointer } from '../../langgraph-postgres-checkpointer.ts';
@@ -114,40 +114,6 @@ async function generateCommitInformation(
     commitTitle: result.structuredResponse.commitTitle,
     commitMessage: commitMessageWithPrompt,
   };
-}
-
-/**
- * Updates the pull request title and description on GitHub after changes are pushed.
- * Regenerates the PR description to reflect the latest commit.
- * The original command is kept only in the commit description, not in the PR description.
- */
-async function updatePrDescription(
-  octokit: Octokit,
-  owner: string,
-  repo: string,
-  pullNumber: number,
-  commitTitle: string,
-  commitMessage: string
-): Promise<void> {
-  const prBody = [
-    `## Summary`,
-    ``,
-    commitMessage,
-    ``,
-    `## Changes`,
-    ``,
-    `This pull request was updated automatically by the headless coding agent based on the failed actions logs.`,
-  ].join('\n');
-
-  await octokit.rest.pulls.update({
-    owner,
-    repo,
-    pull_number: pullNumber,
-    title: commitTitle,
-    body: prBody,
-  });
-
-  console.log('Pull request title and description updated.');
 }
 
 /**
@@ -505,7 +471,16 @@ export async function runPrFixFailedActions(prUrl: string): Promise<void> {
     }
 
     // 11. Update PR title and description on GitHub after changes are pushed
-    await updatePrDescription(octokit, owner, repo, pullNumber, commitTitle, commitMessage);
+    // The PR title and description are generated from the full PR diff (base..head).
+    await updatePrDescription(
+      llmWithCustomURL,
+      octokit,
+      owner,
+      repo,
+      pullNumber,
+      pr.base.ref,
+      headBranch
+    );
 
     console.log(
       `Successfully committed and pushed to branch ${headBranch} on ${headOwner}/${headRepoName}.`

@@ -222,15 +222,6 @@ async function main(): Promise<void> {
       ],
     });
 
-    console.log('Formatting code before commit...');
-    const formatResponse = await sandbox.execute(`cd ${targetDir} && npm run format`);
-    if (formatResponse.exitCode !== 0) {
-      console.error(`Failed to format code. Exit code: ${formatResponse.exitCode}`);
-      console.error(`Output: ${formatResponse.output}`);
-      throw new Error(`Failed to format code. Exit code: ${formatResponse.exitCode}`);
-    }
-    console.log('Code formatted successfully.');
-
     const gitDiff = await getGitDiff(sandbox);
     console.log('Git diff after agent modifications:\n', gitDiff);
 

@@ -27,18 +27,16 @@ The **AGENTS.md Update Agent** is a headless coding agent that reviews the codeb
    - Update any `AGENTS.md` if out of date; make no changes if already accurate.
    - Only modify `AGENTS.md` files — do not change any other files.
    Invocation is wrapped with `traceAgent('deepAgentResearch', ...)` for LangSmith observability.
-6. **Formats the code** by running `npm run format` inside the sandbox.
-7. **Computes the git diff** (stages all changes via `git add -A`, then `git diff --cached`).
-8. **If no changes detected**, logs that `AGENTS.md` is already up to date and exits without committing.
-9. **Generates commit information** (commit title, message, branch name) using a structured LLM agent, wrapped with `traceAgent('generateCommitInformation', ...)`. Refuses to commit directly to `main`.
-10. **Commits and pushes** the changes to a new branch on the remote.
-11. **Creates a pull request** on GitHub (`andrzejressel/ai-factory-ts`) whose body notes that the PR was created to update `AGENTS.md` and includes the fixed update prompt.
-12. **Closes the sandbox** in a `finally` block.
+6. **Computes the git diff** (stages all changes via `git add -A`, then `git diff --cached`).
+7. **If no changes detected**, logs that `AGENTS.md` is already up to date and exits without committing.
+8. **Generates commit information** (commit title, message, branch name) using a structured LLM agent, wrapped with `traceAgent('generateCommitInformation', ...)`. Refuses to commit directly to `main`.
+9. **Commits and pushes** the changes to a new branch on the remote.
+10. **Creates a pull request** on GitHub (`andrzejressel/ai-factory-ts`) whose body notes that the PR was created to update `AGENTS.md` and includes the fixed update prompt.
+11. **Closes the sandbox** in a `finally` block.
 
 ## What it changes
 
 - Modifies `AGENTS.md` files (root at repository root and nested under `src/agents/*/`) to reflect the current state of the codebase.
-- Runs `npm run format` (Prettier) to format changed files.
 - Commits all staged changes to a new branch and pushes to `origin`.
 - Opens a GitHub pull request from the new branch against `main`.
 - Requires `NVIDIA_API_KEY` environment variable (LLM) and `GITHUB_TOKEN` (for creating the PR via Octokit).

@@ -45,9 +45,11 @@ The **Research Agent** is a general-purpose headless coding agent that runs insi
 - `enquirer` — interactive CLI prompt
 - `src/docker-sandbox-sandbox.ts` — `DockerSandboxSandbox`
 - `src/git.ts` — `getGitDiff`
+- `src/github.ts` — `getFileFromRepo`
 - `src/utils.ts` — `shQuote`
 - `src/observability.ts` — `traceAgent`
 - `src/config.ts` — `getSandboxKit`
+- `src/llm.ts` — `createSharedModel`
 - Environment variables: `NVIDIA_API_KEY`, `GITHUB_TOKEN`
 
 ## Notes

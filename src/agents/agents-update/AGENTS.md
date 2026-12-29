@@ -22,7 +22,7 @@ The **AGENTS.md Update Agent** is a headless coding agent that reviews the codeb
    - Read the current root `AGENTS.md`.
    - Find and read all nested `AGENTS.md` files under `src/agents/*/`.
    - Explore the codebase structure (`src/` directory and other relevant files).
-   - Read key source files (`src/index.ts`, `src/pr-agent.ts`, `src/pr-main.ts`, `src/docker-sandbox-sandbox.ts`, `src/git.ts`, `src/utils.ts`, `package.json`, `tsconfig.json`, `vitest.config.ts`, `vitest.integration.config.ts`).
+   - Read key source files (`src/docker-sandbox-sandbox.ts`, `src/git.ts`, `src/github.ts`, `src/utils.ts`, `src/config.ts`, `src/llm.ts`, `src/langgraph-postgres-checkpointer.ts`, `package.json`, `tsconfig.json`, `vitest.config.ts`, `vitest.integration.config.ts`).
    - Compare each `AGENTS.md` against the actual state of the codebase (key file descriptions, test instructions, new files/scripts/dependencies, stale notes).
    - Update any `AGENTS.md` if out of date; make no changes if already accurate.
    - Only modify `AGENTS.md` files — do not change any other files.
@@ -50,9 +50,11 @@ The **AGENTS.md Update Agent** is a headless coding agent that reviews the codeb
 - `zod` — structured output schema
 - `src/docker-sandbox-sandbox.ts` — `DockerSandboxSandbox`
 - `src/git.ts` — `getGitDiff`
-- `src/utils.ts` — `shQuote`
+- `src/github.ts` — `getFileFromRepo`
+- `src/utils.ts` — `shQuote`, `formatCode`, `installDependencies`
 - `src/observability.ts` — `traceAgent`
 - `src/config.ts` — `getSandboxKit`
+- `src/llm.ts` — `createSharedModel`
 - Environment variables: `NVIDIA_API_KEY`, `GITHUB_TOKEN`
 
 ## Notes

@@ -1,5 +1,10 @@
 import type { ExecuteResponse } from 'deepagents';
+import { createAgent, toolStrategy } from 'langchain';
+import type { BaseLanguageModel } from '@langchain/core/language_models/base';
 import type { Octokit } from 'octokit';
+import * as z from 'zod';
+
+import { traceAgent } from './observability.ts';
 
 export interface GitSandbox {
   execute(command: string): Promise<ExecuteResponse> | ExecuteResponse;
@@ -72,4 +77,126 @@ export async function getPrDiff(
   });
 
   return diffParts.join('\n\n');
+}
+
+/**
+ * Generates a PR title and description based on the full PR diff (base..head) using an LLM.
+ */
+async function generatePrTitleAndDescription(
+  model: BaseLanguageModel,
+  prDiff: string
+): Promise<{ title: string; body: string }> {
+  const zodSchema = z.object({
+    title: z.string().describe('A concise and descriptive title for the pull request.'),
+    body: z
+      .string()
+      .describe(
+        'A detailed description of the pull request, summarizing what it does, what files were changed, and the overall purpose.'
+      ),
+  });
+
+  const agent = createAgent({
+    model: model,
+    responseFormat: toolStrategy(zodSchema),
+    systemPrompt: `You are a headless coding agent. Your task is to generate a pull request title and description based on the provided git diff of the entire pull request (base..head). The title should be concise and descriptive. The description should summarize what the PR does, what files were changed, and the overall purpose of the changes.`,
+  });
+
+  const tracedInvoke = await traceAgent<
+    { messages: { role: string; content: string }[] },
+    {
+      structuredResponse?: { title: string; body: string } | null;
+      messages?: unknown[];
+    }
+  >('generatePrTitleAndDescription', async (args) => agent.invoke(args));
+
+  const result = await tracedInvoke({
+    messages: [
+      {
+        role: 'user',
+        content: `Here is the full git diff of the pull request (base..head):\n\n${prDiff}\n\nPlease provide a pull request title and description that summarize the changes.`,
+      },
+    ],
+  });
+
+  console.log('Generated PR title and description:', result.structuredResponse);
+
+  if (result.structuredResponse === undefined) {
+    console.error('Messages from agent:', result.messages);
+    throw new Error(
+      'Failed to generate PR title and description. The structured response is undefined.'
+    );
+  }
+
+  if (result.structuredResponse === null) {
+    console.error('Messages from agent:', result.messages);
+    throw new Error(
+      'Failed to generate PR title and description. The structured response is null.'
+    );
+  }
+
+  return {
+    title: result.structuredResponse.title,
+    body: result.structuredResponse.body,
+  };
+}
+
+/**
+ * Updates the pull request title and description on GitHub.
+ * Generates both the title and description from the full PR diff (base..head),
+ * so they reflect the actual PR content rather than any commit title/message.
+ *
+ * Callers must ensure all changes are pushed before running this function.
+ */
+export async function updatePrDescription(
+  model: BaseLanguageModel,
+  octokit: Octokit,
+  owner: string,
+  repo: string,
+  pullNumber: number,
+  baseRef: string,
+  headRef: string
+): Promise<void> {
+  // Fetch the full PR diff (base..head) to generate title and description based on all changes
+  const prDiff = await getPrDiff(octokit, owner, repo, baseRef, headRef);
+
+  let title: string;
+  let body: string;
+
+  if (prDiff.trim()) {
+    const { title: generatedTitle, body: generatedBody } = await generatePrTitleAndDescription(
+      model,
+      prDiff
+    );
+    title = generatedTitle;
+    body = [
+      `## Summary`,
+      ``,
+      generatedBody,
+      ``,
+      `## Changes`,
+      ``,
+      `This pull request was updated automatically by the headless coding agent.`,
+    ].join('\n');
+  } else {
+    title = 'Update pull request';
+    body = [
+      `## Summary`,
+      ``,
+      `No changes detected in the pull request diff.`,
+      ``,
+      `## Changes`,
+      ``,
+      `This pull request was updated automatically by the headless coding agent.`,
+    ].join('\n');
+  }
+
+  await octokit.rest.pulls.update({
+    owner,
+    repo,
+    pull_number: pullNumber,
+    title,
+    body,
+  });
+
+  console.log('Pull request title and description updated.');
 }

@@ -8,6 +8,24 @@ export function shQuote(s: string): string {
 }
 
 /**
+ * Runs `npm run format` in the given sandbox directory to format code.
+ * Throws if the format command fails.
+ */
+export async function formatCode(
+  sandbox: { execute(command: string): Promise<{ exitCode: number | null; output: string }> },
+  targetDir: string
+): Promise<void> {
+  console.log('Formatting code before commit...');
+  const formatResponse = await sandbox.execute(`cd ${targetDir} && npm run format`);
+  if (formatResponse.exitCode !== 0) {
+    console.error(`Failed to format code. Exit code: ${formatResponse.exitCode}`);
+    console.error(`Output: ${formatResponse.output}`);
+    throw new Error(`Failed to format code. Exit code: ${formatResponse.exitCode}`);
+  }
+  console.log('Code formatted successfully.');
+}
+
+/**
  * Installs dependencies in the sandbox using `npm ci`.
  * Throws if the command fails.
  */

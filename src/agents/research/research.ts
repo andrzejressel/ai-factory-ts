@@ -7,7 +7,7 @@ import * as z from 'zod';
 import { createAgent, toolStrategy } from 'langchain';
 import { uuidv7 } from 'uuidv7';
 import type { BaseLanguageModel } from '@langchain/core/language_models/base';
-import { shQuote, installDependencies } from '../../utils.ts';
+import { shQuote, formatCode, installDependencies } from '../../utils.ts';
 import { getGitDiff, createPullRequest } from '../../git.ts';
 import { traceAgent } from '../../observability.ts';
 import { getSandboxKit, getSandboxNetworkUrls } from '../../config.ts';
@@ -174,14 +174,7 @@ export async function runResearchAgent(userMessage: string): Promise<void> {
 
     // console.log(result)
 
-    console.log('Formatting code before commit...');
-    const formatResponse = await sandbox.execute(`cd /home/agent/workspace/code && npm run format`);
-    if (formatResponse.exitCode !== 0) {
-      console.error(`Failed to format code. Exit code: ${formatResponse.exitCode}`);
-      console.error(`Output: ${formatResponse.output}`);
-      throw new Error(`Failed to format code. Exit code: ${formatResponse.exitCode}`);
-    }
-    console.log('Code formatted successfully.');
+    await formatCode(sandbox, targetDir);
 
     const gitDiff = await getGitDiff(sandbox);
     console.log('Git diff after agent modifications:\n', gitDiff);

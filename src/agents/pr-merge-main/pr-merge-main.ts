@@ -353,9 +353,8 @@ export async function runPrMergeMain(prUrl: string): Promise<void> {
 
     const mergeContext = `Merge branch '${baseBranch}' into ${headBranch}`;
 
-    // Get the diff of the merge commit to base commit message generation on
-    const diffResponse = await sandbox.execute(`cd ${targetDir} && git diff HEAD~1 HEAD`);
-    const gitDiff = diffResponse.output.trim();
+    // Get the diff of what is actually in the PR (base..head) for commit message generation
+    const gitDiff = await getPrDiff(octokit, owner, repo, baseBranch, headBranch);
 
     let commitTitle = mergeContext;
     let commitMessage = mergeContext;

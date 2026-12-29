@@ -50,9 +50,11 @@ The **PR Merge Main Agent** (`runPrMergeMain`) merges the base branch (usually `
 - `enquirer` — interactive CLI prompt (in `index.ts`)
 - `src/docker-sandbox-sandbox.ts` — `DockerSandboxSandbox`
 - `src/git.ts` — `getPrDiff`
+- `src/github.ts` — `getFileFromRepo`
 - `src/utils.ts` — `shQuote`
 - `src/observability.ts` — `traceAgent`
 - `src/config.ts` — `getSandboxKit`
+- `src/llm.ts` — `createSharedModel`
 - Environment variables: `NVIDIA_API_KEY`, `GITHUB_TOKEN`
 
 ## Notes

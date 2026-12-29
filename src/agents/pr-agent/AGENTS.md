@@ -24,11 +24,11 @@ The **PR Agent** (`runPrAgent`) executes a user-provided command on a GitHub pul
    - Backend: the Docker sandbox.
 8. **Fetches PR diff and description** from the GitHub API (via `getPrDiff`) to provide as context to the agent.
 9. **Invokes the agent** with the user-provided command plus PR context (PR URL, head branch, base branch, PR description, and PR diff), streaming updates and logging each chunk. Invocation is wrapped with `traceAgent('deepAgentResearch', ...)` for LangSmith observability.
-9. **Formats the code** by running `npm run format` inside the sandbox.
-10. **Computes the git diff** (stages all changes via `git add -A`, then `git diff --cached`).
-11. **Generates commit information** (commit title, message) using a structured LLM agent, wrapped with `traceAgent('generateCommitInformation', ...)`.
-12. **Commits and pushes** the changes back to the PR's head branch (`git add . && git commit && git push origin <headBranch>`).
-13. **Closes the sandbox** in a `finally` block.
+10. **Formats the code** by running `npm run format` inside the sandbox.
+11. **Computes the git diff** (stages all changes via `git add -A`, then `git diff --cached`).
+12. **Generates commit information** (commit title, message) using a structured LLM agent, wrapped with `traceAgent('generateCommitInformation', ...)`.
+13. **Commits and pushes** the changes back to the PR's head branch (`git add . && git commit && git push origin <headBranch>`).
+14. **Closes the sandbox** in a `finally` block.
 
 ## What it changes
 
@@ -47,9 +47,11 @@ The **PR Agent** (`runPrAgent`) executes a user-provided command on a GitHub pul
 - `enquirer` — interactive CLI prompt (in `index.ts`)
 - `src/docker-sandbox-sandbox.ts` — `DockerSandboxSandbox`
 - `src/git.ts` — `getGitDiff`, `getPrDiff`
+- `src/github.ts` — `getFileFromRepo`
 - `src/utils.ts` — `shQuote`
 - `src/observability.ts` — `traceAgent`
 - `src/config.ts` — `getSandboxKit`
+- `src/llm.ts` — `createSharedModel`
 - Environment variables: `NVIDIA_API_KEY`, `GITHUB_TOKEN`
 
 ## Notes

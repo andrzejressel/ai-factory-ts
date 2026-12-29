@@ -9,6 +9,7 @@ import type { BaseLanguageModel } from '@langchain/core/language_models/base';
 import { shQuote } from '../../utils.ts';
 import { traceAgent } from '../../observability.ts';
 import { getSandboxKit, getSandboxNetworkUrls } from '../../config.ts';
+import { getPrDiff } from '../../git.ts';
 
 // System prompt for the conflict resolution agent
 const conflictResolutionInstructions = `You are a headless coding agent running in a sandboxed environment. You have access to a filesystem and can execute shell commands. Your task is to resolve git merge conflicts in the codebase. The repository has been merged with main into a PR branch and there may be conflict markers (<<<<<<<, =======, >>>>>>>) in some files. You need to resolve these conflicts by editing the files to keep the correct changes, then stage the resolved files with git add. Please ensure that you follow best practices for security and efficiency while performing your tasks. The code is stored in /home/agent/workspace/code directory`;
@@ -260,6 +261,11 @@ export async function runPrMergeMain(prUrl: string): Promise<void> {
     if (mergeResponse.exitCode !== 0) {
       console.log(`Merge produced conflicts or failed. Output: ${mergeResponse.output}`);
 
+      // Fetch PR diff and description for agent context
+      console.log('Fetching PR diff and description for agent context...');
+      const prDiff = await getPrDiff(octokit, owner, repo, baseBranch, headBranch);
+      const prDescription = pr.body ?? '(no description provided)';
+
       // Check if there are unmerged paths (conflicts)
       const statusResponse = await sandbox.execute(`cd ${targetDir} && git status --porcelain`);
       console.log('Git status after merge attempt:', statusResponse.output);
@@ -277,6 +283,27 @@ export async function runPrMergeMain(prUrl: string): Promise<void> {
 
       console.log('Invoking agent to resolve conflicts...');
 
+      // Build the agent input with PR diff and description as context
+      const agentContext = [
+        `## Pull Request Context`,
+        ``,
+        `**PR URL:** ${prUrl}`,
+        `**Head Branch:** ${headBranch}`,
+        `**Base Branch:** ${baseBranch}`,
+        ``,
+        `### PR Description`,
+        ``,
+        prDescription,
+        ``,
+        `### PR Diff (base..head)`,
+        ``,
+        prDiff || '(no diff)',
+        ``,
+        `### Task`,
+        ``,
+        `Please resolve all merge conflicts in the repository at ${targetDir}. The repository has been merged with ${baseBranch} into ${headBranch} and there are conflict markers in some files. Edit the files to resolve all conflicts, then stage the resolved files with git add.`,
+      ].join('\n');
+
       const tracedStream = await traceAgent<
         { messages: { role: string; content: string }[] },
         unknown
@@ -293,7 +320,7 @@ export async function runPrMergeMain(prUrl: string): Promise<void> {
         messages: [
           {
             role: 'user',
-            content: `Please resolve all merge conflicts in the repository at ${targetDir}. The repository has been merged with ${baseBranch} into ${headBranch} and there are conflict markers in some files. Edit the files to resolve all conflicts, then stage the resolved files with git add.`,
+            content: agentContext,
           },
         ],
       });

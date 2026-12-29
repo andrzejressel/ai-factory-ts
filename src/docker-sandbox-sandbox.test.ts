@@ -77,7 +77,8 @@ describe('DockerSandboxSandbox.create', () => {
       allowedNetworks: ['https://github.com', 'https://registry.npmjs.org'],
     });
 
-    expect(calls).toHaveLength(1);
+    // 1 create call + 1 policy call per network
+    expect(calls).toHaveLength(3);
     expect(calls[0]).toEqual([
       'create',
       'sbx/shell',
@@ -87,9 +88,21 @@ describe('DockerSandboxSandbox.create', () => {
       expect.any(String),
       '--kit',
       'sbx/kits/test:1.0',
-      '--allow-url',
+    ]);
+    expect(calls[1]).toEqual([
+      'policy',
+      'allow',
+      'network',
+      '--sandbox',
+      expect.any(String),
       'https://github.com',
-      '--allow-url',
+    ]);
+    expect(calls[2]).toEqual([
+      'policy',
+      'allow',
+      'network',
+      '--sandbox',
+      expect.any(String),
       'https://registry.npmjs.org',
     ]);
   });

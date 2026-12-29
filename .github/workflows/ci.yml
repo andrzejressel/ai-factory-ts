@@ -59,11 +59,19 @@ jobs:
         run: npm ci
 
       - name: Run tests
-        run: false
+        run: npm test
 
   notify-success:
     needs: [typescript-compile, format, test]
+    if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Notify success
-        run: echo "All CI checks passed successfully!"
+      - name: Check prerequisites
+        run: |
+          if [[ "${{ needs.typescript-compile.result }}" != "success" ||
+                "${{ needs.format.result }}" != "success" ||
+                "${{ needs.test.result }}" != "success" ]]; then
+            echo "One or more CI checks failed or were skipped."
+            exit 1
+          fi
+          echo "All CI checks passed successfully!"

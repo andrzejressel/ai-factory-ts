@@ -22,7 +22,8 @@ The **PR Agent** (`runPrAgent`) executes a user-provided command on a GitHub pul
    - System prompt: `prAgentInstructions` — steers the agent to execute the user-provided command on the PR branch codebase.
    - Memory: `AGENTS.md` from the target directory.
    - Backend: the Docker sandbox.
-8. **Invokes the agent** with the user-provided command, streaming updates and logging each chunk. Invocation is wrapped with `traceAgent('deepAgentResearch', ...)` for LangSmith observability.
+8. **Fetches PR diff and description** from the GitHub API (via `getPrDiff`) to provide as context to the agent.
+9. **Invokes the agent** with the user-provided command plus PR context (PR URL, head branch, base branch, PR description, and PR diff), streaming updates and logging each chunk. Invocation is wrapped with `traceAgent('deepAgentResearch', ...)` for LangSmith observability.
 9. **Formats the code** by running `npm run format` inside the sandbox.
 10. **Computes the git diff** (stages all changes via `git add -A`, then `git diff --cached`).
 11. **Generates commit information** (commit title, message) using a structured LLM agent, wrapped with `traceAgent('generateCommitInformation', ...)`.
@@ -45,7 +46,7 @@ The **PR Agent** (`runPrAgent`) executes a user-provided command on a GitHub pul
 - `zod` — structured output schema
 - `enquirer` — interactive CLI prompt (in `index.ts`)
 - `src/docker-sandbox-sandbox.ts` — `DockerSandboxSandbox`
-- `src/git.ts` — `getGitDiff`
+- `src/git.ts` — `getGitDiff`, `getPrDiff`
 - `src/utils.ts` — `shQuote`
 - `src/observability.ts` — `traceAgent`
 - `src/config.ts` — `getSandboxKit`

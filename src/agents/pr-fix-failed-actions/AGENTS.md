@@ -18,16 +18,17 @@ The **PR Fix Failed Actions Agent** (`runPrFixFailedActions`) analyzes failed Gi
 5. **For each failed run**, fetches failed jobs (`listJobsForWorkflowRun`, filtering for `conclusion === 'failure' || conclusion === 'cancelled'`) and downloads their logs (`downloadJobLogsForWorkflowRun`).
 6. **If no failed job logs retrieved**, logs that there is nothing to fix and exits early.
 7. **Builds a command string** for the agent from the collected failed job logs, including the PR number, head branch, head SHA, and each job's name, workflow name, run number, and log content.
-8. **Creates a Docker sandbox** using `DockerSandboxSandbox.create()` with a sandbox kit from `config.yaml`.
-9. **Clones the head repository** into `/home/agent/workspace/code` inside the sandbox.
-10. **Checks out the PR's head branch** at the head SHA (with fallback to plain checkout if the initial checkout/pull fails).
-11. **Installs dependencies** by running `npm ci` inside the sandbox.
-12. **Creates a deep agent** (`createDeepAgent`) with:
+8. **Fetches PR diff and description** from the GitHub API (via `getPrDiff`) to provide as context to the agent.
+9. **Creates a Docker sandbox** using `DockerSandboxSandbox.create()` with a sandbox kit from `config.yaml`.
+10. **Clones the head repository** into `/home/agent/workspace/code` inside the sandbox.
+11. **Checks out the PR's head branch** at the head SHA (with fallback to plain checkout if the initial checkout/pull fails).
+12. **Installs dependencies** by running `npm ci` inside the sandbox.
+13. **Creates a deep agent** (`createDeepAgent`) with:
     - LLM: `nvidia/nemotron-3.5-super-vl-120b-a12b` via NVIDIA API (`NVIDIA_API_KEY` env var required).
     - System prompt: `fixFailedActionsInstructions` — steers the agent to analyze failed CI logs and fix the code so the checks pass.
     - Memory: `AGENTS.md` from the target directory.
     - Backend: the Docker sandbox.
-13. **Invokes the agent** with the built command (failed logs), streaming updates and logging each chunk. Invocation is wrapped with `traceAgent('deepAgentResearch', ...)` for LangSmith observability.
+14. **Invokes the agent** with the built command (failed logs) plus PR context (PR URL, head branch, base branch, PR description, and PR diff), streaming updates and logging each chunk. Invocation is wrapped with `traceAgent('deepAgentResearch', ...)` for LangSmith observability.
 14. **Formats the code** by running `npm run format` inside the sandbox.
 15. **Computes the git diff** (stages all changes via `git add -A`, then `git diff --cached`).
 16. **Generates commit information** (commit title, message) using a structured LLM agent, wrapped with `traceAgent('generateCommitInformation', ...)`.
@@ -50,7 +51,7 @@ The **PR Fix Failed Actions Agent** (`runPrFixFailedActions`) analyzes failed Gi
 - `zod` — structured output schema
 - `enquirer` — interactive CLI prompt (in `index.ts`)
 - `src/docker-sandbox-sandbox.ts` — `DockerSandboxSandbox`
-- `src/git.ts` — `getGitDiff`
+- `src/git.ts` — `getGitDiff`, `getPrDiff`
 - `src/utils.ts` — `shQuote`
 - `src/observability.ts` — `traceAgent`
 - `src/config.ts` — `getSandboxKit`

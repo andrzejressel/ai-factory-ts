@@ -7,7 +7,7 @@ import * as z from 'zod';
 import { createAgent, toolStrategy } from 'langchain';
 import type { BaseLanguageModel } from '@langchain/core/language_models/base';
 import { shQuote } from '../../utils.ts';
-import { getGitDiff } from '../../git.ts';
+import { getGitDiff, getPrDiff } from '../../git.ts';
 import { traceAgent } from '../../observability.ts';
 import { getSandboxKit, getSandboxNetworkUrls } from '../../config.ts';
 
@@ -350,6 +350,11 @@ export async function runPrFixFailedActions(prUrl: string): Promise<void> {
 
   command += `Make the necessary code changes to fix these failures. After fixing, verify your changes are correct.`;
 
+  // Fetch the PR diff and description to provide as context to the agent
+  console.log('Fetching PR diff and description for agent context...');
+  const prDiff = await getPrDiff(octokit, owner, repo, pr.base.ref, headBranch);
+  const prDescription = pr.body ?? '(no description provided)';
+
   // 4. Create the sandbox
   console.log('Creating sandbox...');
   const sandbox = await DockerSandboxSandbox.create({
@@ -430,6 +435,27 @@ export async function runPrFixFailedActions(prUrl: string): Promise<void> {
 
     console.log('Invoking agent with failed action logs...');
 
+    // Build the agent input with PR diff and description as context
+    const agentContext = [
+      `## Pull Request Context`,
+      ``,
+      `**PR URL:** ${prUrl}`,
+      `**Head Branch:** ${headBranch}`,
+      `**Base Branch:** ${pr.base.ref}`,
+      ``,
+      `### PR Description`,
+      ``,
+      prDescription,
+      ``,
+      `### PR Diff (base..head)`,
+      ``,
+      prDiff || '(no diff)',
+      ``,
+      `### Task (Failed Actions Logs)`,
+      ``,
+      command,
+    ].join('\n');
+
     const tracedStream = await traceAgent<
       { messages: { role: string; content: string }[] },
       unknown
@@ -446,7 +472,7 @@ export async function runPrFixFailedActions(prUrl: string): Promise<void> {
       messages: [
         {
           role: 'user',
-          content: command,
+          content: agentContext,
         },
       ],
     });

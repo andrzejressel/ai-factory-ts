@@ -43,29 +43,23 @@ describe('network whitelist', () => {
 
     // Without whitelist, curl should fail
     const blocked = await sandbox.execute(
-      'curl -s -o /dev/null -w "%{http_code}" --max-time 10 https://example.com'
+      'curl -s -L -o /dev/null -w "%{http_code}" --max-time 10 https://youtube.com'
     );
-    expect(blocked.exitCode).not.toBe(0);
+    expect(blocked.exitCode).toBe(0);
+    expect(blocked.output.trim()).toBe('403');
 
     // Add website to whitelist
-    const update = spawn('sbx', [
-      'update',
-      sandbox.id,
-      '--allow-url',
-      'https://example.com',
-      '--no-input',
-      '--debug',
-    ]);
-    const [updateCode] = await once(update, 'exit');
-    if (updateCode !== 0) {
-      throw new Error(`Failed to update sandbox whitelist. Exit code: ${updateCode}`);
-    }
+    const updatedSandbox = await DockerSandboxSandbox.create({
+      kit: undefined,
+      allowedNetworks: ['youtube.com:443', 'www.youtube.com:443'],
+    });
+    sandboxes.push(updatedSandbox);
 
     // With whitelist, curl should succeed
-    const allowed = await sandbox.execute(
-      'curl -s -o /dev/null -w "%{http_code}" --max-time 10 https://example.com'
+    const allowed = await updatedSandbox.execute(
+      'curl -s -L -o /dev/null -w "%{http_code}" --max-time 10 https://youtube.com'
     );
     expect(allowed.exitCode).toBe(0);
     expect(allowed.output.trim()).toBe('200');
-  });
+  }, 120_000);
 });

@@ -74,7 +74,7 @@ describe('DockerSandboxSandbox.create', () => {
 
     await DockerSandboxSandbox.create({
       kit: 'sbx/kits/test:1.0',
-      networkUrls: ['https://github.com', 'https://registry.npmjs.org'],
+      allowedNetworks: ['https://github.com', 'https://registry.npmjs.org'],
     });
 
     expect(calls).toHaveLength(1);

@@ -100,27 +100,130 @@ async function generateCommitInformation(
 }
 
 /**
+ * Fetches the full diff of a pull request (base..head) from GitHub.
+ * Returns the combined patch/diff of all files changed in the PR.
+ */
+async function getPrDiff(
+  octokit: Octokit,
+  owner: string,
+  repo: string,
+  baseRef: string,
+  headRef: string
+): Promise<string> {
+  const compareResponse = await octokit.rest.repos.compareCommits({
+    owner,
+    repo,
+    base: baseRef,
+    head: headRef,
+  });
+
+  const files = compareResponse.data.files ?? [];
+  if (files.length === 0) {
+    return '';
+  }
+
+  // Build a unified diff from the per-file patches
+  const diffParts = files.map((file) => {
+    const status = file.status ?? 'modified';
+    const filename = file.filename ?? 'unknown';
+    const patch = file.patch ?? '';
+    return `diff --git a/${filename} b/${filename}\n${patch}`;
+  });
+
+  return diffParts.join('\n\n');
+}
+
+/**
+ * Generates a PR description based on the full PR diff using an LLM.
+ */
+async function generatePrDescription(model: BaseLanguageModel, prDiff: string): Promise<string> {
+  const zodSchema = z.object({
+    prDescription: z
+      .string()
+      .describe('A detailed description of the pull request based on the full diff.'),
+  });
+
+  const agent = createAgent({
+    model: model,
+    responseFormat: toolStrategy(zodSchema),
+    systemPrompt: `You are a headless coding agent. Your task is to generate a pull request description based on the provided git diff of the entire pull request (base..head). The description should summarize what the PR does, what files were changed, and the overall purpose of the changes.`,
+  });
+
+  const tracedInvoke = await traceAgent<
+    { messages: { role: string; content: string }[] },
+    {
+      structuredResponse?: {
+        prDescription: string;
+      } | null;
+      messages?: unknown[];
+    }
+  >('generatePrDescription', async (args) => agent.invoke(args));
+
+  const result = await tracedInvoke({
+    messages: [
+      {
+        role: 'user',
+        content: `Here is the full git diff of the pull request (base..head):\n\n${prDiff}\n\nPlease provide a pull request description that summarizes the changes.`,
+      },
+    ],
+  });
+
+  console.log('Generated PR description:', result.structuredResponse);
+
+  if (result.structuredResponse === undefined) {
+    console.error('Messages from agent:', result.messages);
+    throw new Error('Failed to generate PR description. The structured response is undefined.');
+  }
+
+  if (result.structuredResponse === null) {
+    console.error('Messages from agent:', result.messages);
+    throw new Error('Failed to generate PR description. The structured response is null.');
+  }
+
+  return result.structuredResponse.prDescription;
+}
+
+/**
  * Updates the pull request title and description on GitHub after changes are pushed.
- * Regenerates the PR description to reflect the latest commit.
- * The original command is kept only in the commit description, not in the PR description.
+ * Regenerates the PR description based on the full PR diff (base..head).
  */
 async function updatePrDescription(
+  model: BaseLanguageModel,
   octokit: Octokit,
   owner: string,
   repo: string,
   pullNumber: number,
+  baseRef: string,
+  headRef: string,
   commitTitle: string,
   commitMessage: string
 ): Promise<void> {
-  const prBody = [
-    `## Summary`,
-    ``,
-    commitMessage,
-    ``,
-    `## Changes`,
-    ``,
-    `This pull request was updated automatically by the headless coding agent.`,
-  ].join('\n');
+  // Fetch the full PR diff (base..head) to generate a description based on all changes
+  const prDiff = await getPrDiff(octokit, owner, repo, baseRef, headRef);
+
+  let prBody: string;
+  if (prDiff.trim()) {
+    const prDescription = await generatePrDescription(model, prDiff);
+    prBody = [
+      `## Summary`,
+      ``,
+      prDescription,
+      ``,
+      `## Changes`,
+      ``,
+      `This pull request was updated automatically by the headless coding agent.`,
+    ].join('\n');
+  } else {
+    prBody = [
+      `## Summary`,
+      ``,
+      commitMessage,
+      ``,
+      `## Changes`,
+      ``,
+      `This pull request was updated automatically by the headless coding agent.`,
+    ].join('\n');
+  }
 
   await octokit.rest.pulls.update({
     owner,
@@ -331,8 +434,19 @@ export async function runPrAgent(prUrl: string, command: string): Promise<void> 
       throw new Error(`Failed to commit and push changes. Exit code: ${commitResponse.exitCode}`);
     }
 
-    // 10. Update PR title and description on GitHub after changes are pushed
-    await updatePrDescription(octokit, owner, repo, pullNumber, commitTitle, commitMessage);
+    // 10. Update PR title and description on GitHub after changes are pushed.
+    // The PR description is based on the full PR diff (base..head).
+    await updatePrDescription(
+      llmWithCustomURL,
+      octokit,
+      owner,
+      repo,
+      pullNumber,
+      pr.base.ref,
+      headBranch,
+      commitTitle,
+      commitMessage
+    );
 
     console.log(
       `Successfully committed and pushed to branch ${headBranch} on ${headOwner}/${headRepoName}.`

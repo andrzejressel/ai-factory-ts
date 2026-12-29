@@ -1,6 +1,6 @@
 import { createDeepAgent } from 'deepagents';
 import { DockerSandboxSandbox } from '../../docker-sandbox-sandbox.ts';
-import { ChatOpenAI } from '@langchain/openai';
+import { createSharedModel } from '../../llm.ts';
 import { Octokit } from 'octokit';
 
 import * as z from 'zod';
@@ -266,20 +266,7 @@ export async function runPrMergeMain(prUrl: string): Promise<void> {
 
       // 6. Run agent to resolve conflicts
       console.log('Running agent to resolve merge conflicts...');
-      const llmWithCustomURL = new ChatOpenAI({
-        model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-        temperature: 1,
-        topP: 0.95,
-        maxCompletionTokens: 16384,
-        configuration: {
-          apiKey:
-            process.env['NVIDIA_API_KEY'] ||
-            (() => {
-              throw new Error('NVIDIA_API_KEY environment variable is not set');
-            })(),
-          baseURL: 'https://integrate.api.nvidia.com/v1',
-        },
-      });
+      const llmWithCustomURL = createSharedModel();
 
       const agent = createDeepAgent({
         model: llmWithCustomURL,
@@ -335,20 +322,7 @@ export async function runPrMergeMain(prUrl: string): Promise<void> {
     }
 
     // Generate commit information for the merge (includes original merge context in commit message)
-    const llmWithCustomURL = new ChatOpenAI({
-      model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-      temperature: 1,
-      topP: 0.95,
-      maxCompletionTokens: 16384,
-      configuration: {
-        apiKey:
-          process.env['NVIDIA_API_KEY'] ||
-          (() => {
-            throw new Error('NVIDIA_API_KEY environment variable is not set');
-          })(),
-        baseURL: 'https://integrate.api.nvidia.com/v1',
-      },
-    });
+    const llmWithCustomURL = createSharedModel();
 
     const mergeContext = `Merge branch '${baseBranch}' into ${headBranch}`;
 

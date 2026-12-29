@@ -82,6 +82,17 @@ To use PostgreSQL as a LangGraph checkpointer for state persistence across agent
 
 See `src/langgraph-postgres-checkpointer.ts` for full usage examples, including using an existing `pg.Pool`.
 
+### Database Tables Created by LangChain
+
+When using the LangGraph PostgreSQL checkpointer, the following tables are automatically created in the database:
+
+- **`checkpoint_migrations`** — Tracks schema migration version (`v integer primary key`).
+- **`checkpoints`** — Stores checkpoint state per thread/namespace/checkpoint ID (`thread_id`, `checkpoint_ns`, `checkpoint_id`, `parent_checkpoint_id`, `type`, `checkpoint jsonb`, `metadata jsonb`).
+- **`checkpoint_blobs`** — Stores binary blob data for channels (`thread_id`, `checkpoint_ns`, `channel`, `version`, `type`, `blob bytea`).
+- **`checkpoint_writes`** — Stores write operations for tasks (`thread_id`, `checkpoint_ns`, `checkpoint_id`, `task_id`, `idx`, `channel`, `type`, `blob bytea`, `task_path`).
+
+All tables are owned by the `langgraph` database user.
+
 ## IDE Run Configurations (`.run/`)
 
 The `.run/` directory contains JetBrains IDE run configurations that let you launch agents directly from the IDE:

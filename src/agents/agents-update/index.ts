@@ -9,7 +9,7 @@ import type { BaseLanguageModel } from '@langchain/core/language_models/base';
 import { shQuote } from '../../utils.ts';
 import { getGitDiff } from '../../git.ts';
 import { traceAgent } from '../../observability.ts';
-import { getSandboxKit } from '../../config.ts';
+import { getSandboxKit, getSandboxNetworkUrls } from '../../config.ts';
 
 // System prompt to steer the agent to be an expert researcher
 const researchInstructions = `You are a headless coding agent running in sandboxed environment. You have access to a filesystem and can execute shell commands. Your task is to perform research and gather information as requested by the user. You should use the filesystem to store any relevant data you find, and you can execute shell commands to interact with the system. Please ensure that you follow best practices for security and efficiency while performing your tasks. The code is stored in /home/agent/workspace/code directory`;
@@ -158,6 +158,7 @@ async function main(): Promise<void> {
   console.log('Creating sandbox...');
   const sandbox = await DockerSandboxSandbox.create({
     kit: await getSandboxKit(),
+    networkUrls: await getSandboxNetworkUrls(),
   });
   console.log('Sandbox created. Starting agent...');
 

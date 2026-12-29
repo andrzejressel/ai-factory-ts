@@ -2,3 +2,8 @@
 # Edit this file to change the sandbox kit used by all agent entry points.
 sandbox:
   kit: 'docker.io/lohn/sbx-kit-nodejs:1.0.1'
+  # Optional: whitelist URLs that sandboxes can access (Docker Sandbox network access)
+  # See: https://docs.docker.com/sandboxes/network-access/
+  # networkUrls:
+  #   - 'https://github.com'
+  #   - 'https://registry.npmjs.org'

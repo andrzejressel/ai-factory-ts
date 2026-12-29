@@ -1,4 +1,5 @@
 import type { ExecuteResponse } from 'deepagents';
+import type { Octokit } from 'octokit';
 
 export interface GitSandbox {
   execute(command: string): Promise<ExecuteResponse> | ExecuteResponse;
@@ -37,4 +38,38 @@ export async function getGitDiff(
   }
 
   return diffResult.output;
+}
+
+/**
+ * Fetches the full diff of a pull request (base..head) from GitHub.
+ * Returns the combined patch/diff of all files changed in the PR.
+ */
+export async function getPrDiff(
+  octokit: Octokit,
+  owner: string,
+  repo: string,
+  baseRef: string,
+  headRef: string
+): Promise<string> {
+  const compareResponse = await octokit.rest.repos.compareCommits({
+    owner,
+    repo,
+    base: baseRef,
+    head: headRef,
+  });
+
+  const files = compareResponse.data.files ?? [];
+  if (files.length === 0) {
+    return '';
+  }
+
+  // Build a unified diff from the per-file patches
+  const diffParts = files.map((file) => {
+    const status = file.status ?? 'modified';
+    const filename = file.filename ?? 'unknown';
+    const patch = file.patch ?? '';
+    return `diff --git a/${filename} b/${filename}\n${patch}`;
+  });
+
+  return diffParts.join('\n\n');
 }

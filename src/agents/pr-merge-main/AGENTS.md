@@ -20,12 +20,13 @@ The **PR Merge Main Agent** (`runPrMergeMain`) merges the base branch (usually `
 7. **Fetches the base branch** from `origin` and merges it into the head branch using `git merge --no-f`.
 8. **If conflicts occur** (merge exit code non-zero):
    - Checks `git status --porcelain` to detect unmerged paths.
+   - **Fetches PR diff and description** from the GitHub API (via `getPrDiff`) to provide as context to the agent.
    - **Creates a deep agent** (`createDeepAgent`) with:
      - LLM: `nvidia/nemotron-3.5-super-vl-120b-a12b` via NVIDIA API (`NVIDIA_API_KEY` env var required).
      - System prompt: `conflictResolutionInstructions` — steers the agent to resolve git merge conflicts by editing files to keep correct changes and staging resolved files with `git add`.
      - Memory: `AGENTS.md` from the target directory.
      - Backend: the Docker sandbox.
-   - **Invokes the agent** with a prompt to resolve all merge conflicts in the repository, streaming updates and logging each chunk. Invocation is wrapped with `traceAgent('deepAgentResearch', ...)` for LangSmith observability.
+   - **Invokes the agent** with a prompt to resolve all merge conflicts in the repository, including PR context (PR URL, head branch, base branch, PR description, and PR diff), streaming updates and logging each chunk. Invocation is wrapped with `traceAgent('deepAgentResearch', ...)` for LangSmith observability.
    - Stages resolved files (`git add -A`).
    - Commits the merge resolution with message `"Merge branch '${baseBranch}' into ${headBranch}"`.
 9. **If no conflicts**, logs that the merge completed successfully.
@@ -48,6 +49,7 @@ The **PR Merge Main Agent** (`runPrMergeMain`) merges the base branch (usually `
 - `zod` — structured output schema
 - `enquirer` — interactive CLI prompt (in `index.ts`)
 - `src/docker-sandbox-sandbox.ts` — `DockerSandboxSandbox`
+- `src/git.ts` — `getPrDiff`
 - `src/utils.ts` — `shQuote`
 - `src/observability.ts` — `traceAgent`
 - `src/config.ts` — `getSandboxKit`

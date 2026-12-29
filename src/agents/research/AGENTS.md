@@ -44,14 +44,17 @@ The **Research Agent** is a general-purpose headless coding agent that runs insi
 - `zod` — structured output schema
 - `enquirer` — interactive CLI prompt
 - `src/docker-sandbox-sandbox.ts` — `DockerSandboxSandbox`
-- `src/git.ts` — `getGitDiff`
-- `src/utils.ts` — `shQuote`
+- `src/utils.ts` — `shQuote`, `formatCode`, `installDependencies`
+- `src/git.ts` — `getGitDiff`, `createPullRequest`
 - `src/observability.ts` — `traceAgent`
-- `src/config.ts` — `getSandboxKit`
-- Environment variables: `NVIDIA_API_KEY`, `GITHUB_TOKEN`
+- `src/config.ts` — `getSandboxKit`, `getSandboxNetworkUrls`
+- `src/llm.ts` — `createSharedModel`
+- `src/langgraph-postgres-checkpointer.ts` — `createPostgresCheckpointer`
+- Environment variables: `NVIDIA_API_KEY`, `GITHUB_TOKEN`, `POSTGRES_CONNECTION_STRING`
 
 ## Notes
 
 - The agent is instrumented with LangSmith via `traceAgent` for both the deep agent stream and the commit-information generation.
+- Requires `NVIDIA_API_KEY` environment variable (LLM), `GITHUB_TOKEN` (for creating the PR via Octokit), and `POSTGRES_CONNECTION_STRING` (for the PostgreSQL checkpointer).
 - Runs `npm ci` after cloning to ensure dependencies are installed before the agent runs.
 - Integration tests (`*.int.test.ts`) are not relevant to this agent; they are host-only.

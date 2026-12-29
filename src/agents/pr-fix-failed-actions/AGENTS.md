@@ -29,18 +29,19 @@ The **PR Fix Failed Actions Agent** (`runPrFixFailedActions`) analyzes failed Gi
     - Memory: `AGENTS.md` from the target directory.
     - Backend: the Docker sandbox.
 14. **Invokes the agent** with the built command (failed logs) plus PR context (PR URL, head branch, base branch, PR description, and PR diff), streaming updates and logging each chunk. Invocation is wrapped with `traceAgent('deepAgentResearch', ...)` for LangSmith observability.
-14. **Formats the code** by running `npm run format` inside the sandbox.
-15. **Computes the git diff** (stages all changes via `git add -A`, then `git diff --cached`).
-16. **Generates commit information** (commit title, message) using a structured LLM agent, wrapped with `traceAgent('generateCommitInformation', ...)`.
-17. **Commits and pushes** the changes back to the PR's head branch (`git add . && git commit && git push origin <headBranch>`).
-18. **Closes the sandbox** in a `finally` block.
+15. **Formats the code** by running `npm run format` inside the sandbox.
+16. **Computes the git diff** (stages all changes via `git add -A`, then `git diff --cached`).
+17. **Generates commit information** (commit title, message) using a structured LLM agent, wrapped with `traceAgent('generateCommitInformation', ...)`.
+18. **Commits and pushes** the changes back to the PR's head branch (`git add . && git commit && git push origin <headBranch>`).
+19. **Updates PR title and description** on GitHub after changes are pushed, generating them from the full PR diff (base..head).
+20. **Closes the sandbox** in a `finally` block.
 
 ## What it changes
 
 - Modifies files in the PR's head branch to fix failures identified in the GitHub Actions logs.
 - Runs `npm run format` (Prettier) to format all changed files.
 - Commits all staged changes and pushes directly to the PR's head branch on `origin`.
-- Requires `NVIDIA_API_KEY` environment variable (LLM) and `GITHUB_TOKEN` (GitHub API access via Octokit for fetching PR details, workflow runs, jobs, and logs).
+- Requires `NVIDIA_API_KEY` environment variable (LLM), `GITHUB_TOKEN` (GitHub API access via Octokit for fetching PR details, workflow runs, jobs, and logs), and `POSTGRES_CONNECTION_STRING` (for the PostgreSQL checkpointer).
 
 ## Dependencies
 
@@ -51,11 +52,13 @@ The **PR Fix Failed Actions Agent** (`runPrFixFailedActions`) analyzes failed Gi
 - `zod` — structured output schema
 - `enquirer` — interactive CLI prompt (in `index.ts`)
 - `src/docker-sandbox-sandbox.ts` — `DockerSandboxSandbox`
-- `src/git.ts` — `getGitDiff`, `getPrDiff`
-- `src/utils.ts` — `shQuote`
+- `src/git.ts` — `getGitDiff`, `getPrDiff`, `updatePrDescription`
+- `src/utils.ts` — `shQuote`, `formatCode`, `installDependencies`
 - `src/observability.ts` — `traceAgent`
-- `src/config.ts` — `getSandboxKit`
-- Environment variables: `NVIDIA_API_KEY`, `GITHUB_TOKEN`
+- `src/config.ts` — `getSandboxKit`, `getSandboxNetworkUrls`
+- `src/llm.ts` — `createSharedModel`
+- `src/langgraph-postgres-checkpointer.ts` — `createPostgresCheckpointer`
+- Environment variables: `NVIDIA_API_KEY`, `GITHUB_TOKEN`, `POSTGRES_CONNECTION_STRING`
 
 ## Notes
 

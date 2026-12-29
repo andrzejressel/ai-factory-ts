@@ -22,7 +22,7 @@ The **AGENTS.md Update Agent** is a headless coding agent that reviews the codeb
    - Read the current root `AGENTS.md`.
    - Find and read all nested `AGENTS.md` files under `src/agents/*/`.
    - Explore the codebase structure (`src/` directory and other relevant files).
-   - Read key source files (`src/index.ts`, `src/pr-agent.ts`, `src/pr-main.ts`, `src/docker-sandbox-sandbox.ts`, `src/git.ts`, `src/utils.ts`, `package.json`, `tsconfig.json`, `vitest.config.ts`, `vitest.integration.config.ts`).
+   - Read key source files (`src/docker-sandbox-sandbox.ts`, `src/git.ts`, `src/utils.ts`, `src/config.ts`, `src/llm.ts`, `src/langgraph-postgres-checkpointer.ts`, `package.json`, `tsconfig.json`, `vitest.config.ts`, `vitest.integration.config.ts`).
    - Compare each `AGENTS.md` against the actual state of the codebase (key file descriptions, test instructions, new files/scripts/dependencies, stale notes).
    - Update any `AGENTS.md` if out of date; make no changes if already accurate.
    - Only modify `AGENTS.md` files — do not change any other files.
@@ -50,13 +50,16 @@ The **AGENTS.md Update Agent** is a headless coding agent that reviews the codeb
 - `zod` — structured output schema
 - `src/docker-sandbox-sandbox.ts` — `DockerSandboxSandbox`
 - `src/git.ts` — `getGitDiff`
-- `src/utils.ts` — `shQuote`
+- `src/utils.ts` — `shQuote`, `installDependencies`
 - `src/observability.ts` — `traceAgent`
-- `src/config.ts` — `getSandboxKit`
-- Environment variables: `NVIDIA_API_KEY`, `GITHUB_TOKEN`
+- `src/config.ts` — `getSandboxKit`, `getSandboxNetworkUrls`
+- `src/llm.ts` — `createSharedModel`
+- `src/langgraph-postgres-checkpointer.ts` — `createPostgresCheckpointer`
+- Environment variables: `NVIDIA_API_KEY`, `GITHUB_TOKEN`, `POSTGRES_CONNECTION_STRING`
 
 ## Notes
 
 - The agent is instrumented with LangSmith via `traceAgent` for both the deep agent stream and the commit-information generation.
+- Requires `NVIDIA_API_KEY` environment variable (LLM), `GITHUB_TOKEN` (for creating the PR via Octokit), and `POSTGRES_CONNECTION_STRING` (for the PostgreSQL checkpointer).
 - The prompt is fixed (not user-provided); it always reviews the codebase and updates `AGENTS.md` if required.
 - Runs `npm ci` after cloning to ensure dependencies are installed before the agent runs.

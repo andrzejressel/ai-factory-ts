@@ -24,18 +24,19 @@ The **PR Agent** (`runPrAgent`) executes a user-provided command on a GitHub pul
    - Backend: the Docker sandbox.
 8. **Fetches PR diff and description** from the GitHub API (via `getPrDiff`) to provide as context to the agent.
 9. **Invokes the agent** with the user-provided command plus PR context (PR URL, head branch, base branch, PR description, and PR diff), streaming updates and logging each chunk. Invocation is wrapped with `traceAgent('deepAgentResearch', ...)` for LangSmith observability.
-9. **Formats the code** by running `npm run format` inside the sandbox.
-10. **Computes the git diff** (stages all changes via `git add -A`, then `git diff --cached`).
-11. **Generates commit information** (commit title, message) using a structured LLM agent, wrapped with `traceAgent('generateCommitInformation', ...)`.
-12. **Commits and pushes** the changes back to the PR's head branch (`git add . && git commit && git push origin <headBranch>`).
-13. **Closes the sandbox** in a `finally` block.
+10. **Formats the code** by running `npm run format` inside the sandbox.
+11. **Computes the git diff** (stages all changes via `git add -A`, then `git diff --cached`).
+12. **Generates commit information** (commit title, message) using a structured LLM agent, wrapped with `traceAgent('generateCommitInformation', ...)`.
+13. **Commits and pushes** the changes back to the PR's head branch (`git add . && git commit && git push origin <headBranch>`).
+14. **Updates PR title and description** on GitHub after changes are pushed, generating them from the full PR diff (base..head).
+15. **Closes the sandbox** in a `finally` block.
 
 ## What it changes
 
 - Modifies files in the PR's head branch based on the user-provided command.
 - Runs `npm run format` (Prettier) to format all changed files.
 - Commits all staged changes and pushes directly to the PR's head branch on `origin`.
-- Requires `NVIDIA_API_KEY` environment variable (LLM) and `GITHUB_TOKEN` (GitHub API access via Octokit).
+- Requires `NVIDIA_API_KEY` environment variable (LLM), `GITHUB_TOKEN` (GitHub API access via Octokit), and `POSTGRES_CONNECTION_STRING` (for the PostgreSQL checkpointer).
 
 ## Dependencies
 
@@ -46,11 +47,13 @@ The **PR Agent** (`runPrAgent`) executes a user-provided command on a GitHub pul
 - `zod` — structured output schema
 - `enquirer` — interactive CLI prompt (in `index.ts`)
 - `src/docker-sandbox-sandbox.ts` — `DockerSandboxSandbox`
-- `src/git.ts` — `getGitDiff`, `getPrDiff`
-- `src/utils.ts` — `shQuote`
+- `src/git.ts` — `getGitDiff`, `getPrDiff`, `updatePrDescription`
+- `src/utils.ts` — `shQuote`, `formatCode`, `installDependencies`
 - `src/observability.ts` — `traceAgent`
-- `src/config.ts` — `getSandboxKit`
-- Environment variables: `NVIDIA_API_KEY`, `GITHUB_TOKEN`
+- `src/config.ts` — `getSandboxKit`, `getSandboxNetworkUrls`
+- `src/llm.ts` — `createSharedModel`
+- `src/langgraph-postgres-checkpointer.ts` — `createPostgresCheckpointer`
+- Environment variables: `NVIDIA_API_KEY`, `GITHUB_TOKEN`, `POSTGRES_CONNECTION_STRING`
 
 ## Notes
 

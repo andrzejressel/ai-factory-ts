@@ -17,7 +17,7 @@ The **PR Merge Main Agent** (`runPrMergeMain`) merges the base branch (usually `
 4. **Clones the head repository** into `/home/agent/workspace/code` inside the sandbox.
 5. **Checks out the PR's head branch** at the head SHA (with fallback to plain checkout if the initial checkout fails).
 6. **Installs dependencies** by running `npm ci` inside the sandbox.
-7. **Fetches the base branch** from `origin` and merges it into the head branch using `git merge --no-f`.
+7. **Fetches the base branch** from `origin` and merges it into the head branch using `git merge --no-ff`.
 8. **If conflicts occur** (merge exit code non-zero):
    - Checks `git status --porcelain` to detect unmerged paths.
    - **Fetches PR diff and description** from the GitHub API (via `getPrDiff`) to provide as context to the agent.
@@ -31,14 +31,16 @@ The **PR Merge Main Agent** (`runPrMergeMain`) merges the base branch (usually `
    - Commits the merge resolution with message `"Merge branch '${baseBranch}' into ${headBranch}"`.
 9. **If no conflicts**, logs that the merge completed successfully.
 10. **Pushes** the merged result back to the PR's head branch on `origin`.
-11. **Closes the sandbox** in a `finally` block.
+11. **Updates PR title and description** on GitHub after changes are pushed, generating them from the full PR diff (base..head).
+12. **Closes the sandbox** in a `finally` block.
 
 ## What it changes
 
 - Merges the base branch (e.g. `main`) into the PR's head branch.
 - If conflicts exist, resolves them via the agent by editing conflicting files and staging the resolutions.
 - Commits the merge result and pushes directly to the PR's head branch on `origin`.
-- Requires `NVIDIA_API_KEY` environment variable (LLM, only used when conflicts occur) and `GITHUB_TOKEN` (GitHub API access via Octokit).
+- Updates PR title and description on GitHub after changes are pushed, generating them from the full PR diff (base..head).
+- Requires `NVIDIA_API_KEY` environment variable (LLM, only used when conflicts occur), `GITHUB_TOKEN` (GitHub API access via Octokit), and `POSTGRES_CONNECTION_STRING` (for the PostgreSQL checkpointer).
 
 ## Dependencies
 
@@ -49,11 +51,13 @@ The **PR Merge Main Agent** (`runPrMergeMain`) merges the base branch (usually `
 - `zod` — structured output schema
 - `enquirer` — interactive CLI prompt (in `index.ts`)
 - `src/docker-sandbox-sandbox.ts` — `DockerSandboxSandbox`
-- `src/git.ts` — `getPrDiff`
-- `src/utils.ts` — `shQuote`
+- `src/git.ts` — `getPrDiff`, `updatePrDescription`
+- `src/utils.ts` — `shQuote`, `installDependencies`
 - `src/observability.ts` — `traceAgent`
-- `src/config.ts` — `getSandboxKit`
-- Environment variables: `NVIDIA_API_KEY`, `GITHUB_TOKEN`
+- `src/config.ts` — `getSandboxKit`, `getSandboxNetworkUrls`
+- `src/llm.ts` — `createSharedModel`
+- `src/langgraph-postgres-checkpointer.ts` — `createPostgresCheckpointer`
+- Environment variables: `NVIDIA_API_KEY`, `GITHUB_TOKEN`, `POSTGRES_CONNECTION_STRING`
 
 ## Notes
 

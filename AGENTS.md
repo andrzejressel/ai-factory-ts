@@ -10,26 +10,28 @@ This is a TypeScript project (`ai-factory-ts`) that provides a Docker-based sand
 
 ## Key Files
 
-| File                                                        | Purpose                                                                                                                         |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `src/agents/research/index.ts`                              | Research agent entry point — creates a Docker sandbox, runs an agent on user input, commits changes, creates a PR               |
-| `src/agents/agents-update/index.ts`                         | AGENTS.md update agent entry point — runs the agent with a fixed prompt to review the codebase and update AGENTS.md if required |
-| `src/agents/pr-agent/index.ts`                              | PR agent CLI entry point — prompts for (or accepts CLI args of) a PR URL and command, runs `runPrAgent`                         |
-| `src/agents/pr-agent/pr-agent.ts`                           | `runPrAgent()` — takes a PR URL and command, checks out the PR's head branch, runs the agent, commits & pushes                  |
-| `src/agents/pr-merge-main/index.ts`                         | PR merge-main CLI entry point — prompts for a PR URL, runs `runPrMergeMain` to merge main into the PR branch                    |
-| `src/agents/pr-merge-main/pr-merge-main.ts`                 | `runPrMergeMain()` — takes a PR URL, merges main into the PR's head branch, resolves conflicts via agent, pushes                |
-| `src/agents/pr-fix-failed-actions/index.ts`                 | PR fix-failed-actions CLI entry point — prompts for a PR URL, runs `runPrFixFailedActions` to fix failed CI checks              |
-| `src/agents/pr-fix-failed-actions/pr-fix-failed-actions.ts` | `runPrFixFailedActions()` — takes a PR URL, fetches failed GitHub Actions logs, runs agent to fix failures                      |
-| `src/docker-sandbox-sandbox.ts`                             | `DockerSandboxSandbox` class extending `BaseSandbox` — runs commands via the `sbx` CLI                                          |
-| `src/utils.ts`                                              | Small helpers (chunk sizes, shell quoting)                                                                                      |
-| `src/git.ts`                                                | `getGitDiff()` helper — stages all changes and returns the staged git diff                                                      |
-| `src/git.test.ts`                                           | Unit tests for `getGitDiff`                                                                                                     |
-| `src/docker-sandbox-sandbox.int.test.ts`                    | Integration tests using `@langchain/sandbox-standard-tests`                                                                     |
-| `vitest.config.ts`                                          | Vitest config — excludes `*.int.test.ts` from default runs                                                                      |
-| `package.json`                                              | Scripts and dependencies                                                                                                        |
-| `.run/Main.run.xml`                                         | JetBrains run configuration for the research agent (runs `src/agents/research/index.ts`)                                        |
-| `.run/PR Main.run.xml`                                      | JetBrains run configuration for the PR agent (runs `src/agents/pr-agent/index.ts`)                                              |
-| `.run/PR Merge main.run.xml`                                | JetBrains run configuration for the PR merge-main agent (runs `src/agents/pr-merge-main/index.ts`)                              |
+| File                                                        | Purpose                                                                                                               |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `src/agents/research/index.ts`                              | Research agent entry point — prompts for user input, runs `runResearchAgent`                                          |
+| `src/agents/research/research.ts`                           | `runResearchAgent()` — takes a user message, creates a Docker sandbox, runs the agent, commits changes, creates a PR  |
+| `src/agents/agents-update/index.ts`                         | AGENTS.md update agent entry point — runs `runAgentsUpdateAgent`                                                      |
+| `src/agents/agents-update/agents-update.ts`                 | `runAgentsUpdateAgent()` — runs the agent with a fixed prompt to review the codebase and update AGENTS.md if required |
+| `src/agents/pr-agent/index.ts`                              | PR agent CLI entry point — prompts for (or accepts CLI args of) a PR URL and command, runs `runPrAgent`               |
+| `src/agents/pr-agent/pr-agent.ts`                           | `runPrAgent()` — takes a PR URL and command, checks out the PR's head branch, runs the agent, commits & pushes        |
+| `src/agents/pr-merge-main/index.ts`                         | PR merge-main CLI entry point — prompts for a PR URL, runs `runPrMergeMain` to merge main into the PR branch          |
+| `src/agents/pr-merge-main/pr-merge-main.ts`                 | `runPrMergeMain()` — takes a PR URL, merges main into the PR's head branch, resolves conflicts via agent, pushes      |
+| `src/agents/pr-fix-failed-actions/index.ts`                 | PR fix-failed-actions CLI entry point — prompts for a PR URL, runs `runPrFixFailedActions` to fix failed CI checks    |
+| `src/agents/pr-fix-failed-actions/pr-fix-failed-actions.ts` | `runPrFixFailedActions()` — takes a PR URL, fetches failed GitHub Actions logs, runs agent to fix failures            |
+| `src/docker-sandbox-sandbox.ts`                             | `DockerSandboxSandbox` class extending `BaseSandbox` — runs commands via the `sbx` CLI                                |
+| `src/utils.ts`                                              | Small helpers (chunk sizes, shell quoting)                                                                            |
+| `src/git.ts`                                                | `getGitDiff()` helper — stages all changes and returns the staged git diff                                            |
+| `src/git.test.ts`                                           | Unit tests for `getGitDiff`                                                                                           |
+| `src/docker-sandbox-sandbox.int.test.ts`                    | Integration tests using `@langchain/sandbox-standard-tests`                                                           |
+| `vitest.config.ts`                                          | Vitest config — excludes `*.int.test.ts` from default runs                                                            |
+| `package.json`                                              | Scripts and dependencies                                                                                              |
+| `.run/Main.run.xml`                                         | JetBrains run configuration for the research agent (runs `src/agents/research/index.ts`)                              |
+| `.run/PR Main.run.xml`                                      | JetBrains run configuration for the PR agent (runs `src/agents/pr-agent/index.ts`)                                    |
+| `.run/PR Merge main.run.xml`                                | JetBrains run configuration for the PR merge-main agent (runs `src/agents/pr-merge-main/index.ts`)                    |
 
 ## IDE Run Configurations (`.run/`)
 

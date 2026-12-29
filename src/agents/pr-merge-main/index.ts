@@ -1,5 +1,5 @@
 import { runPrMergeMain } from './pr-merge-main.ts';
-import Enquirer from 'enquirer';
+import inquirer from 'inquirer';
 
 async function main() {
   console.log('=== PR Merge Main ===');
@@ -8,11 +8,13 @@ async function main() {
   const prUrlArg = process.argv[2];
   let prUrl = prUrlArg;
   if (!prUrl) {
-    const response = await Enquirer.prompt({
-      type: 'text',
-      name: 'prUrl',
-      message: 'Enter GitHub PR URL (e.g. https://github.com/owner/repo/pull/123):',
-    });
+    const response = await inquirer.prompt([
+      {
+        type: 'input',
+        name: 'prUrl',
+        message: 'Enter GitHub PR URL (e.g. https://github.com/owner/repo/pull/123):',
+      },
+    ]);
     prUrl = (response as { prUrl: string }).prUrl;
   }
 

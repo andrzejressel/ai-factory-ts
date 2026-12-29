@@ -47,7 +47,7 @@ The **PR Merge Main Agent** (`runPrMergeMain`) merges the base branch (usually `
 - `octokit` — GitHub API client for fetching PR details
 - `langchain` — `createAgent`, `toolStrategy`
 - `zod` — structured output schema
-- `enquirer` — interactive CLI prompt (in `index.ts`)
+- `inquirer` — interactive CLI prompt (in `index.ts`)
 - `src/docker-sandbox-sandbox.ts` — `DockerSandboxSandbox`
 - `src/git.ts` — `getPrDiff`
 - `src/github.ts` — `getFileFromRepo`
@@ -62,4 +62,4 @@ The **PR Merge Main Agent** (`runPrMergeMain`) merges the base branch (usually `
 - The deep agent (conflict resolution) is instrumented with LangSmith via `traceAgent`.
 - The `generateCommitInformation` helper is defined in this file but is not used in the current flow (the merge commit uses a fixed message).
 - Runs `npm ci` after cloning/pulling the repository to ensure dependencies are installed before the agent runs.
-- The entry point (`index.ts`) accepts the PR URL as a CLI argument (`process.argv[2]`) or prompts interactively via Enquirer if not provided.
+- The entry point (`index.ts`) accepts the PR URL as a CLI argument (`process.argv[2]`) or prompts interactively via Inquirer if not provided.

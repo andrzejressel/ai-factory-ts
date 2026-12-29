@@ -24,7 +24,7 @@ The **Research Agent** is a general-purpose headless coding agent that runs insi
 8. **Computes the git diff** (stages all changes via `git add -A`, then `git diff --cached`).
 9. **Generates commit information** (commit title, message, branch name) using a structured LLM agent (`createAgent` with `toolStrategy` + zod schema), wrapped with `traceAgent('generateCommitInformation', ...)`. Refuses to commit directly to `main`.
 10. **Commits and pushes** the changes to a new branch on the remote.
-11. **Creates a pull request** on GitHub (`andrzejressel/ai-factory-ts`) whose body includes the original user prompt and the generated commit message.
+11. **Creates a pull request** on GitHub (`andrzejressel/ai-factory-ts`) via `createPullRequest()` — creates the PR with a temporary title/description, then updates them from the full PR diff (base..head) using `updatePrDescription()`.
 12. **Closes the sandbox** in a `finally` block.
 
 ## What it changes
@@ -44,10 +44,12 @@ The **Research Agent** is a general-purpose headless coding agent that runs insi
 - `zod` — structured output schema
 - `enquirer` — interactive CLI prompt
 - `src/docker-sandbox-sandbox.ts` — `DockerSandboxSandbox`
-- `src/git.ts` — `getGitDiff`
+- `src/git.ts` — `getGitDiff`, `createPullRequest`
 - `src/utils.ts` — `shQuote`
 - `src/observability.ts` — `traceAgent`
-- `src/config.ts` — `getSandboxKit`
+- `src/config.ts` — `getSandboxKit`, `getSandboxNetworkUrls`
+- `src/langgraph-postgres-checkpointer.ts` — `createPostgresCheckpointer`
+- `src/llm.ts` — `createSharedModel`
 - Environment variables: `NVIDIA_API_KEY`, `GITHUB_TOKEN`
 
 ## Notes

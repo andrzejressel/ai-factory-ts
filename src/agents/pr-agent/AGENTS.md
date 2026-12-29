@@ -12,23 +12,24 @@ The **PR Agent** (`runPrAgent`) executes a user-provided command on a GitHub pul
 ## What it does
 
 1. **Parses the PR URL** (e.g. `https://github.com/owner/repo/pull/123`) into owner, repo, and pull number.
-2. **Queries the GitHub API** (Octokit, requires `GITHUB_TOKEN`) to fetch the PR's head repository, head branch, and head SHA.
-3. **Creates a Docker sandbox** using `DockerSandboxSandbox.create()` with a sandbox kit from `config.yaml`.
-4. **Clones the head repository** into `/home/agent/workspace/code` inside the sandbox.
-5. **Checks out the PR's head branch** at the head SHA (with fallback to plain checkout if the initial checkout/pull fails).
-6. **Installs dependencies** by running `npm ci` inside the sandbox.
-7. **Creates a deep agent** (`createDeepAgent`) with:
+2. **Queries the GitHub API** (Octokit, requires `GITHUB_TOKEN`) to fetch the PR's head repository, head branch, head SHA, and base branch.
+3. **Fetches PR diff and description** from the GitHub API (via `getPrDiff`) to provide as context to the agent.
+4. **Creates a Docker sandbox** using `DockerSandboxSandbox.create()` with a sandbox kit from `config.yaml`.
+5. **Clones the head repository** into `/home/agent/workspace/code` inside the sandbox.
+6. **Checks out the PR's head branch** at the head SHA (with fallback to plain checkout if the initial checkout/pull fails).
+7. **Installs dependencies** by running `npm ci` inside the sandbox.
+8. **Creates a deep agent** (`createDeepAgent`) with:
    - LLM: `nvidia/nemotron-3.5-super-vl-120b-a12b` via NVIDIA API (`NVIDIA_API_KEY` env var required).
    - System prompt: `prAgentInstructions` — steers the agent to execute the user-provided command on the PR branch codebase.
    - Memory: `AGENTS.md` from the target directory.
    - Backend: the Docker sandbox.
-8. **Fetches PR diff and description** from the GitHub API (via `getPrDiff`) to provide as context to the agent.
 9. **Invokes the agent** with the user-provided command plus PR context (PR URL, head branch, base branch, PR description, and PR diff), streaming updates and logging each chunk. Invocation is wrapped with `traceAgent('deepAgentResearch', ...)` for LangSmith observability.
-9. **Formats the code** by running `npm run format` inside the sandbox.
-10. **Computes the git diff** (stages all changes via `git add -A`, then `git diff --cached`).
-11. **Generates commit information** (commit title, message) using a structured LLM agent, wrapped with `traceAgent('generateCommitInformation', ...)`.
-12. **Commits and pushes** the changes back to the PR's head branch (`git add . && git commit && git push origin <headBranch>`).
-13. **Closes the sandbox** in a `finally` block.
+10. **Formats the code** by running `npm run format` inside the sandbox.
+11. **Computes the git diff** (stages all changes via `git add -A`, then `git diff --cached`).
+12. **Generates commit information** (commit title, message) using a structured LLM agent, wrapped with `traceAgent('generateCommitInformation', ...)`. The original command is appended to the commit message.
+13. **Commits and pushes** the changes back to the PR's head branch (`git add . && git commit && git push origin <headBranch>`).
+14. **Updates the PR title and description** on GitHub via `updatePrDescription()` (from `src/git.ts`), generating them from the full PR diff (base..head).
+15. **Closes the sandbox** in a `finally` block.
 
 ## What it changes
 
@@ -46,10 +47,12 @@ The **PR Agent** (`runPrAgent`) executes a user-provided command on a GitHub pul
 - `zod` — structured output schema
 - `enquirer` — interactive CLI prompt (in `index.ts`)
 - `src/docker-sandbox-sandbox.ts` — `DockerSandboxSandbox`
-- `src/git.ts` — `getGitDiff`, `getPrDiff`
+- `src/git.ts` — `getGitDiff`, `getPrDiff`, `updatePrDescription`
 - `src/utils.ts` — `shQuote`
 - `src/observability.ts` — `traceAgent`
 - `src/config.ts` — `getSandboxKit`
+- `src/langgraph-postgres-checkpointer.ts` — `createPostgresCheckpointer`
+- `src/llm.ts` — `createSharedModel`
 - Environment variables: `NVIDIA_API_KEY`, `GITHUB_TOKEN`
 
 ## Notes

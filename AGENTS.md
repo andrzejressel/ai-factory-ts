@@ -24,16 +24,26 @@ This is a TypeScript project (`ai-factory-ts`) that provides a Docker-based sand
 | `src/agents/pr-fix-failed-actions/pr-fix-failed-actions.ts` | `runPrFixFailedActions()` — takes a PR URL, fetches failed GitHub Actions logs, runs agent to fix failures            |
 | `src/docker-sandbox-sandbox.ts`                             | `DockerSandboxSandbox` class extending `BaseSandbox` — runs commands via the `sbx` CLI                                |
 | `src/utils.ts`                                              | Small helpers (chunk sizes, shell quoting)                                                                            |
-| `src/git.ts`                                                | `getGitDiff()` helper — stages all changes and returns the staged git diff                                            |
+| `src/git.ts`                                                | `getGitDiff()`, `getPrDiff()`, `createPullRequest()`, `updatePrDescription()` — git and PR helpers                    |
 | `src/git.test.ts`                                           | Unit tests for `getGitDiff`                                                                                           |
+| `src/docker-sandbox-sandbox.test.ts`                        | Unit tests for `DockerSandboxSandbox`                                                                                 |
+| `src/github.test.ts`                                        | Unit tests for `getFileFromRepo`                                                                                      |
 | `src/docker-sandbox-sandbox.int.test.ts`                    | Integration tests using `@langchain/sandbox-standard-tests`                                                           |
+| `src/config.ts`                                             | `loadConfig()`, `getSandboxKit()`, `getSandboxNetworkUrls()` — loads `config.yaml`                                    |
+| `src/github.ts`                                             | `getFileFromRepo()` — fetches file contents from GitHub via REST API                                                  |
+| `src/llm.ts`                                                | `createSharedModel()` — shared ChatOpenAI model (NVIDIA Nemotron)                                                     |
+| `src/observability.ts`                                      | `traceAgent()` — LangSmith tracing wrapper for agent invocations                                                      |
+| `src/langgraph-postgres-checkpointer.ts`                    | `createPostgresCheckpointer()`, `createPostgresCheckpointerFromPool()` — Postgres checkpointers                       |
 | `vitest.config.ts`                                          | Vitest config — excludes `*.int.test.ts` from default runs                                                            |
+| `vitest.integration.config.ts`                              | Vitest config — runs only `*.int.test.ts` integration tests                                                           |
 | `package.json`                                              | Scripts and dependencies                                                                                              |
+| `config.yaml`                                               | Sandbox kit configuration (kit image, network URLs)                                                                   |
 | `docker-compose.yml`                                        | Docker Compose file for PostgreSQL used with LangGraph checkpointers                                                  |
-| `src/langgraph-postgres-checkpointer.ts`                    | Helper to create PostgreSQL-backed LangGraph `PostgresSaver` checkpointers                                            |
 | `.run/Main.run.xml`                                         | JetBrains run configuration for the research agent (runs `src/agents/research/index.ts`)                              |
 | `.run/PR Main.run.xml`                                      | JetBrains run configuration for the PR agent (runs `src/agents/pr-agent/index.ts`)                                    |
 | `.run/PR Merge main.run.xml`                                | JetBrains run configuration for the PR merge-main agent (runs `src/agents/pr-merge-main/index.ts`)                    |
+| `.run/PR Fix failed actions.run.xml`                        | JetBrains run configuration for the PR fix-failed-actions agent (runs `src/agents/pr-fix-failed-actions/index.ts`)     |
+| `.run/AGENTS.md update.run.xml`                             | JetBrains run configuration for the AGENTS.md update agent (runs `src/agents/agents-update/index.ts`)                 |
 
 ## LangGraph PostgreSQL Checkpointer
 
@@ -77,11 +87,13 @@ See `src/langgraph-postgres-checkpointer.ts` for full usage examples, including 
 
 The `.run/` directory contains JetBrains IDE run configurations that let you launch agents directly from the IDE:
 
-| Configuration   | Agent                                                                  |
-| --------------- | ---------------------------------------------------------------------- |
-| `Main`          | Research agent — creates a Docker sandbox, runs an agent on user input |
-| `PR Main`       | PR agent — prompts for (or accepts CLI args of) a PR URL and command   |
-| `PR Merge main` | PR merge-main agent — merges main into a PR's head branch              |
+| Configuration                 | Agent                                                                                            |
+| ----------------------------- | ------------------------------------------------------------------------------------------------ |
+| `Main`                        | Research agent — creates a Docker sandbox, runs an agent on user input                           |
+| `PR Main`                     | PR agent — prompts for (or accepts CLI args of) a PR URL and command                             |
+| `PR Merge main`               | PR merge-main agent — merges main into a PR's head branch                                        |
+| `PR Fix failed actions`       | PR fix-failed-actions agent — analyzes failed CI logs and fixes the code                         |
+| `AGENTS.md update`            | AGENTS.md update agent — reviews the codebase and updates AGENTS.md if required                  |
 
 All configurations use `--env-file=$ProjectFileDir$/.env` and run TypeScript compilation before execution.
 
@@ -178,8 +190,7 @@ See `src/langgraph-postgres-checkpointer.ts` for full details on the checkpointe
 
 ## Notes
 
-- `src/agents/research/index.ts` requires an `NVIDIA_API_KEY` environment variable to run the agent (it is not needed for tests).
-- `src/agents/pr-fix-failed-actions/pr-fix-failed-actions.ts` requires a `GITHUB_TOKEN` environment variable to access the GitHub API (to fetch PR details, workflow runs, and job logs).
+- All agents require an `NVIDIA_API_KEY` environment variable for the LLM (via `src/llm.ts`) and a `GITHUB_TOKEN` environment variable for GitHub API access (via Octokit).
 - `src/git.test.ts` is a unit test that `npm test` will pick up and run; the only integration test file (`src/docker-sandbox-sandbox.int.test.ts`) is excluded by `vitest.config.ts`.
 - LangSmith observability is implemented in `src/observability.ts`. The `traceable` function comes from `langsmith/traceable` (the `langsmith` package is a transitive dependency of `@langchain/core`). New agents must be wrapped with `traceAgent`. Set `LANGCHAIN_API_KEY` (or `LANGSMITH_API_KEY`) and `LANGCHAIN_TRACING_V2=true` environment variables directly to enable tracing.
 - All agent entry points (`src/agents/research/index.ts`, `src/agents/agents-update/index.ts`, `src/agents/pr-agent/index.ts`, `src/agents/pr-merge-main/index.ts`, `src/agents/pr-fix-failed-actions/index.ts`) run `npm ci` after cloning/pulling the repository to ensure dependencies are installed before the agent runs.

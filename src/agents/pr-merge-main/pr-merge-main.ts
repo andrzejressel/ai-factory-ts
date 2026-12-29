@@ -52,10 +52,13 @@ async function cloneRepository(
 
 /**
  * Generates a commit title, message, and branch name based on a git diff using an LLM.
+ * The original prompt (merge context) is appended to the commit message so it is preserved
+ * in the commit description.
  */
 async function generateCommitInformation(
   model: BaseLanguageModel,
-  gitDiff: string
+  gitDiff: string,
+  originalPrompt: string
 ): Promise<{ commitTitle: string; commitMessage: string; branchName: string }> {
   const zodSchema = z.object({
     commitTitle: z.string().describe('A concise and descriptive title for the commit.'),
@@ -106,7 +109,52 @@ async function generateCommitInformation(
     throw new Error('Failed to generate commit information. The structured response is null.');
   }
 
-  return result.structuredResponse;
+  // Append the original prompt (merge context) to the commit message so it is preserved in the commit description.
+  const commitMessageWithPrompt = `${result.structuredResponse.commitMessage}\n\n## Original Prompt\n\n${originalPrompt}`;
+
+  return {
+    commitTitle: result.structuredResponse.commitTitle,
+    commitMessage: commitMessageWithPrompt,
+    branchName: result.structuredResponse.branchName,
+  };
+}
+
+/**
+ * Updates the pull request title and description on GitHub after changes are pushed.
+ * Regenerates the PR description to reflect the latest commit and merge context.
+ */
+async function updatePrDescription(
+  octokit: Octokit,
+  owner: string,
+  repo: string,
+  pullNumber: number,
+  commitTitle: string,
+  commitMessage: string,
+  originalPrompt: string
+): Promise<void> {
+  const prBody = [
+    `## Summary`,
+    ``,
+    commitMessage,
+    ``,
+    `## Original Prompt`,
+    ``,
+    `> ${originalPrompt.replace(/\n/g, '\n> ')}`,
+    ``,
+    `## Changes`,
+    ``,
+    `This pull request was updated automatically by the headless coding agent after merging main into the PR branch.`,
+  ].join('\n');
+
+  await octokit.rest.pulls.update({
+    owner,
+    repo,
+    pull_number: pullNumber,
+    title: commitTitle,
+    body: prBody,
+  });
+
+  console.log('Pull request title and description updated.');
 }
 
 /**
@@ -289,6 +337,51 @@ export async function runPrMergeMain(prUrl: string): Promise<void> {
       console.log('Merge completed successfully without conflicts.');
     }
 
+    // Generate commit information for the merge (includes original merge context in commit message)
+    const llmWithCustomURL = new ChatOpenAI({
+      model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+      temperature: 1,
+      topP: 0.95,
+      maxCompletionTokens: 16384,
+      configuration: {
+        apiKey:
+          process.env['NVIDIA_API_KEY'] ||
+          (() => {
+            throw new Error('NVIDIA_API_KEY environment variable is not set');
+          })(),
+        baseURL: 'https://integrate.api.nvidia.com/v1',
+      },
+    });
+
+    const mergeContext = `Merge branch '${baseBranch}' into ${headBranch}`;
+
+    // Get the diff of the merge commit to base commit message generation on
+    const diffResponse = await sandbox.execute(`cd ${targetDir} && git diff HEAD~1 HEAD`);
+    const gitDiff = diffResponse.output.trim();
+
+    let commitTitle = mergeContext;
+    let commitMessage = mergeContext;
+
+    if (gitDiff) {
+      const { commitTitle: generatedTitle, commitMessage: generatedMessage } =
+        await generateCommitInformation(llmWithCustomURL, gitDiff, mergeContext);
+      commitTitle = generatedTitle;
+      commitMessage = generatedMessage;
+      console.log('Generated commit title:', commitTitle);
+      console.log('Generated commit message:', commitMessage);
+    }
+
+    // Amend the last commit (merge commit or conflict resolution commit) with the proper message
+    const amendResponse = await sandbox.execute(
+      `cd ${targetDir} && git commit --amend -m ${shQuote(commitTitle)} -m ${shQuote(commitMessage)}`
+    );
+    if (amendResponse.exitCode !== 0) {
+      throw new Error(
+        `Failed to amend commit. Exit code: ${amendResponse.exitCode}. Output: ${amendResponse.output}`
+      );
+    }
+    console.log('Commit amended with proper title and message.');
+
     // 7. Push back to the head branch
     console.log(`Pushing changes to ${headBranch}...`);
     const pushResponse = await sandbox.execute(
@@ -299,6 +392,17 @@ export async function runPrMergeMain(prUrl: string): Promise<void> {
         `Failed to push changes. Exit code: ${pushResponse.exitCode}. Output: ${pushResponse.output}`
       );
     }
+
+    // 8. Update PR title and description on GitHub after changes are pushed
+    await updatePrDescription(
+      octokit,
+      owner,
+      repo,
+      pullNumber,
+      commitTitle,
+      commitMessage,
+      mergeContext
+    );
 
     console.log(
       `Successfully merged ${baseBranch} into ${headBranch} and pushed to ${headOwner}/${headRepoName}.`

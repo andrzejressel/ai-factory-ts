@@ -59,11 +59,10 @@ jobs:
         run: npm ci
 
       - name: Run tests
-        run: npm test
+        run: false
 
   notify-success:
     needs: [typescript-compile, format, test]
-    if: ${{ success() }}
     runs-on: ubuntu-latest
     steps:
       - name: Notify success

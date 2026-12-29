@@ -5,6 +5,7 @@ import { Octokit } from 'octokit';
 
 import * as z from 'zod';
 import { createAgent, toolStrategy } from 'langchain';
+import { uuidv7 } from 'uuidv7';
 import type { BaseLanguageModel } from '@langchain/core/language_models/base';
 import { shQuote } from '../../utils.ts';
 import { getGitDiff, createPullRequest } from '../../git.ts';
@@ -177,7 +178,10 @@ export async function runAgentsUpdateAgent(): Promise<void> {
         unknown
       >('deepAgentResearch', async (args) => {
         const chunks: unknown[] = [];
-        for await (const chunk of await agent.stream(args, { streamMode: 'updates' })) {
+        for await (const chunk of await agent.stream(args, {
+          streamMode: 'updates',
+          configurable: { thread_id: uuidv7() },
+        })) {
           chunks.push(chunk);
           console.log('Received chunk:', chunk);
         }

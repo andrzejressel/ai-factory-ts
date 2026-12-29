@@ -1,13 +1,14 @@
-import { createServer } from 'node:http';
+import express from 'express';
 
 const PORT = Number(process.env.PORT) || 3000;
 
-const server = createServer((_req, res) => {
-  res.writeHead(200, { 'Content-Type': 'text/plain' });
-  res.end('Hello World\n');
+const app = express();
+
+app.get('/', (_req, res) => {
+  res.type('text/plain').send('Hello World\n');
 });
 
-server.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`Server running at http://localhost:${PORT}/`);
 });
 

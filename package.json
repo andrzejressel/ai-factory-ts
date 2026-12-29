@@ -20,6 +20,7 @@
     "@langchain/openai": "^1.9.0",
     "deepagents": "^1.17.3",
     "enquirer": "^2.4.1",
+    "express": "^5.3.0",
     "langchain": "^1.6.13",
     "octokit": "^5.0.0",
     "pg": "^8.23.1",
@@ -28,6 +29,7 @@
   },
   "devDependencies": {
     "@langchain/sandbox-standard-tests": "^2.0.1",
+    "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
     "prettier": "^3.4.2",

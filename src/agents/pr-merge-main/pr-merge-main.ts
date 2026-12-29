@@ -121,7 +121,8 @@ async function generateCommitInformation(
 
 /**
  * Updates the pull request title and description on GitHub after changes are pushed.
- * Regenerates the PR description to reflect the latest commit and merge context.
+ * Regenerates the PR description to reflect the latest commit.
+ * The original merge context is kept only in the commit description, not in the PR description.
  */
 async function updatePrDescription(
   octokit: Octokit,
@@ -129,17 +130,12 @@ async function updatePrDescription(
   repo: string,
   pullNumber: number,
   commitTitle: string,
-  commitMessage: string,
-  originalPrompt: string
+  commitMessage: string
 ): Promise<void> {
   const prBody = [
     `## Summary`,
     ``,
     commitMessage,
-    ``,
-    `## Original Prompt`,
-    ``,
-    `> ${originalPrompt.replace(/\n/g, '\n> ')}`,
     ``,
     `## Changes`,
     ``,
@@ -394,15 +390,7 @@ export async function runPrMergeMain(prUrl: string): Promise<void> {
     }
 
     // 8. Update PR title and description on GitHub after changes are pushed
-    await updatePrDescription(
-      octokit,
-      owner,
-      repo,
-      pullNumber,
-      commitTitle,
-      commitMessage,
-      mergeContext
-    );
+    await updatePrDescription(octokit, owner, repo, pullNumber, commitTitle, commitMessage);
 
     console.log(
       `Successfully merged ${baseBranch} into ${headBranch} and pushed to ${headOwner}/${headRepoName}.`

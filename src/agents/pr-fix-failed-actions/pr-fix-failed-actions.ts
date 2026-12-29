@@ -117,7 +117,8 @@ async function generateCommitInformation(
 
 /**
  * Updates the pull request title and description on GitHub after changes are pushed.
- * Regenerates the PR description to reflect the latest commit and original prompt.
+ * Regenerates the PR description to reflect the latest commit.
+ * The original command is kept only in the commit description, not in the PR description.
  */
 async function updatePrDescription(
   octokit: Octokit,
@@ -125,21 +126,16 @@ async function updatePrDescription(
   repo: string,
   pullNumber: number,
   commitTitle: string,
-  commitMessage: string,
-  originalPrompt: string
+  commitMessage: string
 ): Promise<void> {
   const prBody = [
     `## Summary`,
     ``,
     commitMessage,
     ``,
-    `## Original Prompt`,
-    ``,
-    `> ${originalPrompt.replace(/\n/g, '\n> ')}`,
-    ``,
     `## Changes`,
     ``,
-    `This pull request was updated automatically by the headless coding agent based on the prompt above.`,
+    `This pull request was updated automatically by the headless coding agent based on the failed actions logs.`,
   ].join('\n');
 
   await octokit.rest.pulls.update({
@@ -488,15 +484,7 @@ export async function runPrFixFailedActions(prUrl: string): Promise<void> {
     }
 
     // 11. Update PR title and description on GitHub after changes are pushed
-    await updatePrDescription(
-      octokit,
-      owner,
-      repo,
-      pullNumber,
-      commitTitle,
-      commitMessage,
-      command
-    );
+    await updatePrDescription(octokit, owner, repo, pullNumber, commitTitle, commitMessage);
 
     console.log(
       `Successfully committed and pushed to branch ${headBranch} on ${headOwner}/${headRepoName}.`

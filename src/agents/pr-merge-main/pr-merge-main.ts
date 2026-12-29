@@ -7,7 +7,7 @@ import * as z from 'zod';
 import { createAgent, toolStrategy } from 'langchain';
 import { uuidv7 } from 'uuidv7';
 import type { BaseLanguageModel } from '@langchain/core/language_models/base';
-import { shQuote, installDependencies } from '../../utils.ts';
+import { shQuote, formatCode, installDependencies } from '../../utils.ts';
 import { updatePrDescription, getPrDiff } from '../../git.ts';
 import { traceAgent } from '../../observability.ts';
 import { getSandboxKit, getSandboxNetworkUrls } from '../../config.ts';
@@ -294,6 +294,8 @@ export async function runPrMergeMain(prUrl: string): Promise<void> {
           },
         ],
       });
+
+      await formatCode(sandbox, targetDir);
 
       // Stage resolved files
       const addResponse = await sandbox.execute(`cd ${targetDir} && git add -A`);

@@ -56,3 +56,91 @@ describe('DockerSandboxSandbox.execute', () => {
     }
   );
 });
+
+describe('DockerSandboxSandbox.create', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it('passes --allow-url for each network URL when networkUrls is provided', async () => {
+    const calls: string[][] = [];
+    const { spawn: realSpawn } =
+      await vi.importActual<typeof import('node:child_process')>('node:child_process');
+    vi.mocked(spawn).mockImplementation((_command, args) => {
+      const commandArgs = args as string[];
+      calls.push(commandArgs);
+      return realSpawn(process.execPath, ['-e', 'process.exitCode = 0']);
+    });
+
+    await DockerSandboxSandbox.create({
+      kit: 'sbx/kits/test:1.0',
+      networkUrls: ['https://github.com', 'https://registry.npmjs.org'],
+    });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toEqual([
+      'create',
+      'sbx/shell',
+      '--no-input',
+      '--debug',
+      '--name',
+      expect.any(String),
+      '--kit',
+      'sbx/kits/test:1.0',
+      '--allow-url',
+      'https://github.com',
+      '--allow-url',
+      'https://registry.npmjs.org',
+    ]);
+  });
+
+  it('does not pass --allow-url when networkUrls is not provided', async () => {
+    const calls: string[][] = [];
+    const { spawn: realSpawn } =
+      await vi.importActual<typeof import('node:child_process')>('node:child_process');
+    vi.mocked(spawn).mockImplementation((_command, args) => {
+      const commandArgs = args as string[];
+      calls.push(commandArgs);
+      return realSpawn(process.execPath, ['-e', 'process.exitCode = 0']);
+    });
+
+    await DockerSandboxSandbox.create({ kit: 'sbx/kits/test:1.0' });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toEqual([
+      'create',
+      'sbx/shell',
+      '--no-input',
+      '--debug',
+      '--name',
+      expect.any(String),
+      '--kit',
+      'sbx/kits/test:1.0',
+    ]);
+    expect(calls[0]).not.toContain('--allow-url');
+  });
+
+  it('does not pass --allow-url when called with no options', async () => {
+    const calls: string[][] = [];
+    const { spawn: realSpawn } =
+      await vi.importActual<typeof import('node:child_process')>('node:child_process');
+    vi.mocked(spawn).mockImplementation((_command, args) => {
+      const commandArgs = args as string[];
+      calls.push(commandArgs);
+      return realSpawn(process.execPath, ['-e', 'process.exitCode = 0']);
+    });
+
+    await DockerSandboxSandbox.create();
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toEqual([
+      'create',
+      'sbx/shell',
+      '--no-input',
+      '--debug',
+      '--name',
+      expect.any(String),
+    ]);
+    expect(calls[0]).not.toContain('--allow-url');
+  });
+});

@@ -4,6 +4,7 @@ import { getFileFromRepo } from './github.ts';
 export interface Config {
   sandbox: {
     kit: string;
+    networkUrls?: string[];
   };
 }
 
@@ -28,4 +29,8 @@ export async function loadConfig(): Promise<Config> {
 
 export async function getSandboxKit(): Promise<string> {
   return (await loadConfig()).sandbox.kit;
+}
+
+export async function getSandboxNetworkUrls(): Promise<string[]> {
+  return (await loadConfig()).sandbox.networkUrls ?? [];
 }

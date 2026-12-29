@@ -25,11 +25,19 @@ export class DockerSandboxSandbox extends BaseSandbox {
     this.#isRunning = true;
   }
 
-  static async create(options?: { kit?: string }): Promise<DockerSandboxSandbox> {
+  static async create(options?: {
+    kit?: string;
+    networkUrls?: string[];
+  }): Promise<DockerSandboxSandbox> {
     const id = uuidv7();
     const args = ['create', 'sbx/shell', '--no-input', '--debug', '--name', id];
     if (options?.kit) {
       args.push('--kit', options.kit);
+    }
+    if (options?.networkUrls) {
+      for (const url of options.networkUrls) {
+        args.push('--allow-url', url);
+      }
     }
     const process = spawn('sbx', args);
     const [code] = await once(process, 'exit');

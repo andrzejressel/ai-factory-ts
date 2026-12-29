@@ -3,6 +3,6 @@
 sandbox:
   kit: 'docker.io/lohn/sbx-kit-nodejs:1.0.1'
   # Optional: whitelist URLs that sandboxes can access (Docker Sandbox network access)
-  # See: https://docs.docker.com/sandboxes/network-access/ and https://docs.docker.com/sandboxes-cli/cloud/network-policy/
+  # See: https://docs.docker.com/ai-governance/local/try-it-out/
   networkUrls:
-    - 'docs.langchain.com:443'
+    - 'docs.langchain.com'

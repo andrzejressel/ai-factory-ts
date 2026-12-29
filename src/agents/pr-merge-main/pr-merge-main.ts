@@ -205,7 +205,7 @@ export async function runPrMergeMain(prUrl: string): Promise<void> {
   console.log('Creating sandbox...');
   const sandbox = await DockerSandboxSandbox.create({
     kit: await getSandboxKit(),
-    networkUrls: await getSandboxNetworkUrls(),
+    allowedNetworks: await getSandboxNetworkUrls(),
   });
   console.log('Sandbox created.');
 

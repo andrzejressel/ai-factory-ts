@@ -27,30 +27,53 @@ export class DockerSandboxSandbox extends BaseSandbox {
 
   static async create(options?: {
     kit?: string;
-    networkUrls?: string[];
+    allowedNetworks?: string[];
   }): Promise<DockerSandboxSandbox> {
     const id = uuidv7();
     const args = ['create', 'sbx/shell', '--no-input', '--debug', '--name', id];
     if (options?.kit) {
       args.push('--kit', options.kit);
     }
-    if (options?.networkUrls) {
-      for (const url of options.networkUrls) {
-        args.push('--allow-url', url);
-      }
-    }
-    const process = spawn('sbx', args);
-    const chunks: Buffer[] = [];
-    process.stdout.on('data', (chunk) => chunks.push(chunk));
-    process.stderr.on('data', (chunk) => chunks.push(chunk));
-    const [code] = await once(process, 'exit');
-    if (code !== 0) {
-      const output = Buffer.concat(chunks).toString();
+
+    const createProcess = spawn('sbx', args);
+    const createChunks: Buffer[] = [];
+    createProcess.stdout.on('data', (chunk) => createChunks.push(chunk));
+    createProcess.stderr.on('data', (chunk) => createChunks.push(chunk));
+    const [createCode] = await once(createProcess, 'exit');
+
+    if (createCode !== 0) {
+      const output = Buffer.concat(createChunks).toString();
       throw new Error(
-        `Failed to create sandbox with id ${id}. Exit code: ${code}. Output: ${output}`
+        `Failed to create sandbox with id ${id}. Exit code: ${createCode}. Output: ${output}`
       );
     }
-    return new DockerSandboxSandbox({ id });
+
+    const sandbox = new DockerSandboxSandbox({ id });
+
+    try {
+      // Add sandbox-scoped local network allow rules after creation.
+      for (const network of options?.allowedNetworks ?? []) {
+        const policyArgs = ['policy', 'allow', 'network', '--sandbox', id, network];
+        const policyProcess = spawn('sbx', policyArgs);
+        const policyChunks: Buffer[] = [];
+        policyProcess.stdout.on('data', (chunk) => policyChunks.push(chunk));
+        policyProcess.stderr.on('data', (chunk) => policyChunks.push(chunk));
+        const [policyCode] = await once(policyProcess, 'exit');
+
+        if (policyCode !== 0) {
+          const output = Buffer.concat(policyChunks).toString();
+          throw new Error(
+            `Failed to allow network ${network} for sandbox ${id}. Exit code: ${policyCode}. Output: ${output}`
+          );
+        }
+      }
+
+      return sandbox;
+    } catch (error) {
+      // Avoid leaving a sandbox behind if policy configuration fails.
+      await sandbox.close();
+      throw error;
+    }
   }
 
   async close(): Promise<void> {

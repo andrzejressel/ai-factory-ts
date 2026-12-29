@@ -1,9 +1,5 @@
-import { readFileSync } from 'fs';
-import { join } from 'path';
-import { fileURLToPath } from 'url';
 import { parse } from 'yaml';
-
-const __dirname = fileURLToPath(new URL('.', import.meta.url));
+import { getFileFromRepo } from './github.ts';
 
 export interface Config {
   sandbox: {
@@ -13,19 +9,23 @@ export interface Config {
 
 let configCache: Config | null = null;
 
-export function loadConfig(): Config {
+export async function loadConfig(): Promise<Config> {
   if (configCache) {
     return configCache;
   }
 
-  const configPath = join(__dirname, '..', 'config.yaml');
-  const fileContent = readFileSync(configPath, 'utf-8');
+  const fileContent = await getFileFromRepo({
+    owner: 'andrzejressel',
+    repo: 'ai-factory-ts',
+    path: 'config.yaml',
+  });
+
   const parsed = parse(fileContent) as Config;
 
   configCache = parsed;
   return parsed;
 }
 
-export function getSandboxKit(): string {
-  return loadConfig().sandbox.kit;
+export async function getSandboxKit(): Promise<string> {
+  return (await loadConfig()).sandbox.kit;
 }

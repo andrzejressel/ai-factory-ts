@@ -158,7 +158,7 @@ export async function runPrAgent(prUrl: string, command: string): Promise<void> 
   // 3. Create the sandbox
   console.log('Creating sandbox...');
   const sandbox = await DockerSandboxSandbox.create({
-    kit: getSandboxKit(),
+    kit: await getSandboxKit(),
   });
   console.log('Sandbox created.');
 

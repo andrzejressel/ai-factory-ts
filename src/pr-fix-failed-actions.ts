@@ -310,7 +310,7 @@ export async function runPrFixFailedActions(prUrl: string): Promise<void> {
   // 4. Create the sandbox
   console.log('Creating sandbox...');
   const sandbox = await DockerSandboxSandbox.create({
-    kit: getSandboxKit(),
+    kit: await getSandboxKit(),
   });
   console.log('Sandbox created.');
 

@@ -154,7 +154,7 @@ const userMessage = (response as { message: string }).message;
 
 console.log('Creating sandbox...');
 const sandbox = await DockerSandboxSandbox.create({
-  kit: getSandboxKit(),
+  kit: await getSandboxKit(),
 });
 console.log('Sandbox created. Starting agent...');
 

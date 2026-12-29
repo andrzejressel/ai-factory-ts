@@ -6,7 +6,7 @@ import { Octokit } from 'octokit';
 import * as z from 'zod';
 import { createAgent, toolStrategy } from 'langchain';
 import type { BaseLanguageModel } from '@langchain/core/language_models/base';
-import { shQuote } from '../../utils.ts';
+import { shQuote, installDependencies } from '../../utils.ts';
 import { getGitDiff, getPrDiff, updatePrDescription } from '../../git.ts';
 import { traceAgent } from '../../observability.ts';
 import { getSandboxKit, getSandboxNetworkUrls } from '../../config.ts';
@@ -221,14 +221,7 @@ export async function runPrAgent(prUrl: string, command: string): Promise<void> 
     console.log(`Checked out branch ${headBranch}.`);
 
     // Install dependencies after pulling code
-    console.log(`Installing dependencies with npm ci in ${targetDir}...`);
-    const npmCiResponse = await sandbox.execute(`cd ${targetDir} && npm ci`);
-    if (npmCiResponse.exitCode !== 0) {
-      console.error(`npm ci failed. Exit code: ${npmCiResponse.exitCode}`);
-      console.error(`Output: ${npmCiResponse.output}`);
-      throw new Error(`npm ci failed. Exit code: ${npmCiResponse.exitCode}`);
-    }
-    console.log('npm ci completed successfully.');
+    await installDependencies(sandbox, targetDir);
 
     // 5. Create and run the deep agent
     const llmWithCustomURL = createSharedModel();

@@ -158,6 +158,24 @@ await traced(args);
 
 See `src/agents/research/index.ts` for examples of instrumenting both `createAgent` (via `generateCommitInformation`) and `createDeepAgent` streams.
 
+## State Persistence (PostgreSQL Checkpointers)
+
+All agents use a PostgreSQL-backed LangGraph checkpointer for state persistence across agent runs. This allows agents to resume from checkpoints, support time-travel debugging, and maintain conversation history across sessions.
+
+To enable checkpointer state persistence:
+
+1. Set the `POSTGRES_CONNECTION_STRING` environment variable (defaults to `postgresql://langgraph:langgraph@localhost:5432/langgraph`):
+
+   ```bash
+   export POSTGRES_CONNECTION_STRING='postgresql://langgraph:langgraph@localhost:5432/langgraph'
+   ```
+
+2. Start a PostgreSQL database (e.g. via `docker-compose up -d` - see `docker-compose.yml`).
+
+3. Each agent creates its own `PostgresSaver` via `createPostgresCheckpointer()` from `src/langgraph-postgres-checkpointer.ts` and passes it to `createDeepAgent` as the `checkpointer` option.
+
+See `src/langgraph-postgres-checkpointer.ts` for full details on the checkpointer helpers.
+
 ## Notes
 
 - `src/agents/research/index.ts` requires an `NVIDIA_API_KEY` environment variable to run the agent (it is not needed for tests).

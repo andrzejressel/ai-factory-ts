@@ -10,6 +10,7 @@ import { shQuote } from '../../utils.ts';
 import { getGitDiff } from '../../git.ts';
 import { traceAgent } from '../../observability.ts';
 import { getSandboxKit, getSandboxNetworkUrls } from '../../config.ts';
+import { createPostgresCheckpointer } from '../../langgraph-postgres-checkpointer.ts';
 
 // System prompt to steer the agent to fix code based on failed CI logs
 const fixFailedActionsInstructions = `You are a headless coding agent running in a sandboxed environment. You have access to a filesystem and can execute shell commands. Your task is to analyze logs from failed GitHub Actions workflow runs on a pull request and fix the code so that the checks pass. The repository has been checked out from the PR's head branch. You will be provided with the failed job logs. Please analyze the errors, make the necessary code changes to fix them, and ensure the fixes are correct. Please ensure that you follow best practices for security and efficiency while performing your tasks. The code is stored in /home/agent/workspace/code directory`;
@@ -405,6 +406,11 @@ export async function runPrFixFailedActions(prUrl: string): Promise<void> {
     }
     console.log('npm ci completed successfully.');
 
+    const checkpointer = createPostgresCheckpointer(
+      process.env['POSTGRES_CONNECTION_STRING'] ||
+        'postgresql://langgraph:langgraph@localhost:5432/langgraph'
+    );
+
     // 6. Create and run the deep agent
     const llmWithCustomURL = new ChatOpenAI({
       model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
@@ -426,6 +432,7 @@ export async function runPrFixFailedActions(prUrl: string): Promise<void> {
       memory: [`${targetDir}/AGENTS.md`],
       backend: sandbox,
       systemPrompt: fixFailedActionsInstructions,
+      checkpointer,
     });
 
     console.log('Invoking agent with failed action logs...');

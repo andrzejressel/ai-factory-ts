@@ -6,7 +6,7 @@ import { Octokit } from 'octokit';
 import * as z from 'zod';
 import { createAgent, toolStrategy } from 'langchain';
 import type { BaseLanguageModel } from '@langchain/core/language_models/base';
-import { shQuote } from '../../utils.ts';
+import { shQuote, formatCode } from '../../utils.ts';
 import { getGitDiff, getPrDiff, updatePrDescription } from '../../git.ts';
 import { traceAgent } from '../../observability.ts';
 import { getSandboxKit, getSandboxNetworkUrls } from '../../config.ts';
@@ -285,21 +285,13 @@ export async function runPrAgent(prUrl: string, command: string): Promise<void> 
       ],
     });
 
-    // 6. Format code before commit
-    console.log('Formatting code before commit...');
-    const formatResponse = await sandbox.execute(`cd ${targetDir} && npm run format`);
-    if (formatResponse.exitCode !== 0) {
-      console.error(`Failed to format code. Exit code: ${formatResponse.exitCode}`);
-      console.error(`Output: ${formatResponse.output}`);
-      throw new Error(`Failed to format code. Exit code: ${formatResponse.exitCode}`);
-    }
-    console.log('Code formatted successfully.');
+    await formatCode(sandbox, targetDir);
 
-    // 7. Get git diff (throws if empty)
+    // 6. Get git diff (throws if empty)
     const gitDiff = await getGitDiff(sandbox);
     console.log('Git diff after agent modifications:\n', gitDiff);
 
-    // 8. Generate commit information (includes original prompt in commit message)
+    // 7. Generate commit information (includes original prompt in commit message)
     const { commitTitle, commitMessage } = await generateCommitInformation(
       llmWithCustomURL,
       gitDiff,
@@ -308,7 +300,7 @@ export async function runPrAgent(prUrl: string, command: string): Promise<void> 
     console.log('Generated commit title:', commitTitle);
     console.log('Generated commit message:', commitMessage);
 
-    // 9. Commit and push back to the PR's head branch (existing branch, no new branch checkout)
+    // 8. Commit and push back to the PR's head branch (existing branch, no new branch checkout)
     const commitResponse = await sandbox.execute(
       `cd ${targetDir} && git add . && git commit -m ${shQuote(commitTitle)} -m ${shQuote(commitMessage)} && git push origin ${shQuote(headBranch)}`
     );
@@ -318,7 +310,7 @@ export async function runPrAgent(prUrl: string, command: string): Promise<void> 
       throw new Error(`Failed to commit and push changes. Exit code: ${commitResponse.exitCode}`);
     }
 
-    // 10. Update PR title and description on GitHub after changes are pushed.
+    // 9. Update PR title and description on GitHub after changes are pushed.
     // The PR title and description are generated from the full PR diff (base..head).
     await updatePrDescription(
       llmWithCustomURL,

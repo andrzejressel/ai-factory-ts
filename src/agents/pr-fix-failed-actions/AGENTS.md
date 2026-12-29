@@ -49,7 +49,7 @@ The **PR Fix Failed Actions Agent** (`runPrFixFailedActions`) analyzes failed Gi
 - `octokit` — GitHub API client for fetching PR details, workflow runs, jobs, and logs
 - `langchain` — `createAgent`, `toolStrategy`
 - `zod` — structured output schema
-- `enquirer` — interactive CLI prompt (in `index.ts`)
+- `inquirer` — interactive CLI prompt (in `index.ts`)
 - `src/docker-sandbox-sandbox.ts` — `DockerSandboxSandbox`
 - `src/git.ts` — `getGitDiff`, `getPrDiff`
 - `src/utils.ts` — `shQuote`
@@ -62,4 +62,4 @@ The **PR Fix Failed Actions Agent** (`runPrFixFailedActions`) analyzes failed Gi
 - The agent is instrumented with LangSmith via `traceAgent` for both the deep agent stream and the commit-information generation.
 - Helper functions `getFailedWorkflowRuns`, `getFailedJobsForRun`, and `downloadJobLogs` encapsulate GitHub API interactions.
 - Runs `npm ci` after cloning/pulling the repository to ensure dependencies are installed before the agent runs.
-- The entry point (`index.ts`) accepts the PR URL as a CLI argument (`process.argv[2]`) or prompts interactively via Enquirer if not provided.
+- The entry point (`index.ts`) accepts the PR URL as a CLI argument (`process.argv[2]`) or prompts interactively via Inquirer if not provided.

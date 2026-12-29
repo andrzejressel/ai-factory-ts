@@ -1,17 +1,18 @@
 import { runResearchAgent } from './research.ts';
-import Enquirer from 'enquirer';
+import inquirer from 'inquirer';
 
 async function main() {
   console.log('=== Research Agent ===');
 
   console.log('Obtaining user message...');
 
-  const response = await Enquirer.prompt({
-    type: 'text',
-    name: 'message',
-    message: 'Enter your message (press Enter twice to submit, or Ctrl+C to cancel):',
-    multiline: true,
-  });
+  const response = await inquirer.prompt([
+    {
+      type: 'editor',
+      name: 'message',
+      message: 'Enter your message (press Enter twice to submit, or Ctrl+C to cancel):',
+    },
+  ]);
 
   const userMessage = (response as { message: string }).message;
 

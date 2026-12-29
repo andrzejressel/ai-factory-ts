@@ -1,5 +1,5 @@
 import { runPrAgent } from './pr-agent.ts';
-import Enquirer from 'enquirer';
+import inquirer from 'inquirer';
 
 async function main() {
   console.log('=== PR Agent Main ===');
@@ -8,11 +8,13 @@ async function main() {
   const prUrlArg = process.argv[2];
   let prUrl = prUrlArg;
   if (!prUrl) {
-    const response = await Enquirer.prompt({
-      type: 'text',
-      name: 'prUrl',
-      message: 'Enter GitHub PR URL (e.g. https://github.com/owner/repo/pull/123):',
-    });
+    const response = await inquirer.prompt([
+      {
+        type: 'editor',
+        name: 'prUrl',
+        message: 'Enter GitHub PR URL (e.g. https://github.com/owner/repo/pull/123):',
+      },
+    ]);
     prUrl = (response as { prUrl: string }).prUrl;
   }
 
@@ -20,12 +22,13 @@ async function main() {
   const commandArg = process.argv[3];
   let command = commandArg;
   if (!command) {
-    const response = await Enquirer.prompt({
-      type: 'text',
-      name: 'command',
-      message: 'Enter the command for the agent to execute:',
-      multiline: true,
-    });
+    const response = await inquirer.prompt([
+      {
+        type: 'editor',
+        name: 'command',
+        message: 'Enter the command for the agent to execute:',
+      },
+    ]);
     command = (response as { command: string }).command;
   }
 

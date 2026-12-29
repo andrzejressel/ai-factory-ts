@@ -59,7 +59,7 @@ jobs:
         run: npm ci
 
       - name: Run tests
-        run: false
+        run: npm test
 
   notify-success:
     needs: [typescript-compile, format, test]

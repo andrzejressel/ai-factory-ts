@@ -1,0 +1,4 @@
+# AI Factory configuration
+# Edit this file to change the sandbox kit used by all agent entry points.
+sandbox:
+  kit: 'docker.io/lohn/sbx-kit-nodejs:1.0.1'

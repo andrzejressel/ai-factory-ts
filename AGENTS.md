@@ -27,6 +27,21 @@ This is a TypeScript project (`ai-factory-ts`) that provides a Docker-based sand
 | `src/docker-sandbox-sandbox.int.test.ts`                    | Integration tests using `@langchain/sandbox-standard-tests`                                                                     |
 | `vitest.config.ts`                                          | Vitest config — excludes `*.int.test.ts` from default runs                                                                      |
 | `package.json`                                              | Scripts and dependencies                                                                                                        |
+| `.run/Main.run.xml`                                         | JetBrains run configuration for the research agent (runs `src/agents/research/index.ts`)                                        |
+| `.run/PR Main.run.xml`                                      | JetBrains run configuration for the PR agent (runs `src/agents/pr-agent/index.ts`)                                              |
+| `.run/PR Merge main.run.xml`                                | JetBrains run configuration for the PR merge-main agent (runs `src/agents/pr-merge-main/index.ts`)                              |
+
+## IDE Run Configurations (`.run/`)
+
+The `.run/` directory contains JetBrains IDE run configurations that let you launch agents directly from the IDE:
+
+| Configuration   | Agent                                                                  |
+| --------------- | ---------------------------------------------------------------------- |
+| `Main`          | Research agent — creates a Docker sandbox, runs an agent on user input |
+| `PR Main`       | PR agent — prompts for (or accepts CLI args of) a PR URL and command   |
+| `PR Merge main` | PR merge-main agent — merges main into a PR's head branch              |
+
+All configurations use `--env-file=$ProjectFileDir$/.env` and run TypeScript compilation before execution.
 
 ## Agent Directories
 

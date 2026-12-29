@@ -1,5 +1,5 @@
 <component name="ProjectRunConfigurationManager">
-  <configuration default="false" name="PR Main" type="NodeJSConfigurationType" singleton="false" node-parameters="--env-file=$ProjectFileDir$/.env" path-to-js-file="pr-main.ts" working-dir="$PROJECT_DIR$/src">
+  <configuration default="false" name="PR Main" type="NodeJSConfigurationType" singleton="false" node-parameters="--env-file=$ProjectFileDir$/.env" path-to-js-file="agents/pr-agent/index.ts" working-dir="$PROJECT_DIR$/src">
     <EXTENSION ID="com.intellij.lang.javascript.buildTools.npm.rc.StartBrowserRunConfigurationExtension">
       <browser name="98ca6316-2f89-46d9-a9e5-fa9e2b0625b3" />
     </EXTENSION>

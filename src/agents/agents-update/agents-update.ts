@@ -7,7 +7,7 @@ import * as z from 'zod';
 import { createAgent, toolStrategy } from 'langchain';
 import { uuidv7 } from 'uuidv7';
 import type { BaseLanguageModel } from '@langchain/core/language_models/base';
-import { shQuote } from '../../utils.ts';
+import { shQuote, installDependencies } from '../../utils.ts';
 import { getGitDiff, createPullRequest } from '../../git.ts';
 import { traceAgent } from '../../observability.ts';
 import { getSandboxKit, getSandboxNetworkUrls } from '../../config.ts';
@@ -155,6 +155,8 @@ export async function runAgentsUpdateAgent(): Promise<void> {
       );
 
       console.log(`Repository cloned into ${targetDir}.`);
+
+      await installDependencies(sandbox, targetDir);
 
       const agent = createDeepAgent({
         model: llmWithCustomURL,

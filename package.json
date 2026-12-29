@@ -21,7 +21,8 @@
     "enquirer": "^2.4.1",
     "langchain": "^1.6.13",
     "octokit": "^5.0.0",
-    "uuidv7": "^1.2.1"
+    "uuidv7": "^1.2.1",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@langchain/sandbox-standard-tests": "^2.0.1",

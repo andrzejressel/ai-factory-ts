@@ -9,6 +9,7 @@ import type { BaseLanguageModel } from '@langchain/core/language_models/base';
 import { shQuote } from './utils.ts';
 import { getGitDiff } from './git.ts';
 import { traceAgent } from './observability.ts';
+import { getSandboxKit } from './config.ts';
 
 // System prompt to steer the agent to execute a user-provided command on a PR branch
 const prAgentInstructions = `You are a headless coding agent running in a sandboxed environment. You have access to a filesystem and can execute shell commands. Your task is to execute the user-provided command on the codebase that has been checked out from a pull request branch. Make the necessary changes to satisfy the command. Please ensure that you follow best practices for security and efficiency while performing your tasks. The code is stored in /home/agent/workspace/code directory`;
@@ -157,7 +158,7 @@ export async function runPrAgent(prUrl: string, command: string): Promise<void> 
   // 3. Create the sandbox
   console.log('Creating sandbox...');
   const sandbox = await DockerSandboxSandbox.create({
-    kit: 'docker.io/lohn/sbx-kit-nodejs:1.0.1',
+    kit: getSandboxKit(),
   });
   console.log('Sandbox created.');
 

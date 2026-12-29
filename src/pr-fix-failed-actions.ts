@@ -9,6 +9,7 @@ import type { BaseLanguageModel } from '@langchain/core/language_models/base';
 import { shQuote } from './utils.ts';
 import { getGitDiff } from './git.ts';
 import { traceAgent } from './observability.ts';
+import { getSandboxKit } from './config.ts';
 
 // System prompt to steer the agent to fix code based on failed CI logs
 const fixFailedActionsInstructions = `You are a headless coding agent running in a sandboxed environment. You have access to a filesystem and can execute shell commands. Your task is to analyze logs from failed GitHub Actions workflow runs on a pull request and fix the code so that the checks pass. The repository has been checked out from the PR's head branch. You will be provided with the failed job logs. Please analyze the errors, make the necessary code changes to fix them, and ensure the fixes are correct. Please ensure that you follow best practices for security and efficiency while performing your tasks. The code is stored in /home/agent/workspace/code directory`;
@@ -309,7 +310,7 @@ export async function runPrFixFailedActions(prUrl: string): Promise<void> {
   // 4. Create the sandbox
   console.log('Creating sandbox...');
   const sandbox = await DockerSandboxSandbox.create({
-    kit: 'docker.io/lohn/sbx-kit-nodejs:1.0.1',
+    kit: getSandboxKit(),
   });
   console.log('Sandbox created.');
 

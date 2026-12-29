@@ -29,9 +29,49 @@ This is a TypeScript project (`ai-factory-ts`) that provides a Docker-based sand
 | `src/docker-sandbox-sandbox.int.test.ts`                    | Integration tests using `@langchain/sandbox-standard-tests`                                                           |
 | `vitest.config.ts`                                          | Vitest config — excludes `*.int.test.ts` from default runs                                                            |
 | `package.json`                                              | Scripts and dependencies                                                                                              |
+| `docker-compose.yml`                                        | Docker Compose file for PostgreSQL used with LangGraph checkpointers                                                  |
+| `src/langgraph-postgres-checkpointer.ts`                    | Helper to create PostgreSQL-backed LangGraph `PostgresSaver` checkpointers                                            |
 | `.run/Main.run.xml`                                         | JetBrains run configuration for the research agent (runs `src/agents/research/index.ts`)                              |
 | `.run/PR Main.run.xml`                                      | JetBrains run configuration for the PR agent (runs `src/agents/pr-agent/index.ts`)                                    |
 | `.run/PR Merge main.run.xml`                                | JetBrains run configuration for the PR merge-main agent (runs `src/agents/pr-merge-main/index.ts`)                    |
+
+## LangGraph PostgreSQL Checkpointer
+
+To use PostgreSQL as a LangGraph checkpointer for state persistence across agent runs:
+
+1. Start the PostgreSQL database:
+
+   ```bash
+   docker-compose up -d
+   ```
+
+2. Create a checkpointer in your agent code:
+
+   ```ts
+   import { createPostgresCheckpointer } from './langgraph-postgres-checkpointer.ts';
+
+   const checkpointer = createPostgresCheckpointer(
+     'postgresql://langgraph:langgraph@localhost:5432/langgraph'
+   );
+   ```
+
+3. Pass it when compiling your LangGraph graph:
+
+   ```ts
+   const graph = new StateGraph({ ... })
+     .addNode(...)
+     .addEdge(...)
+     .compile({ checkpointer });
+   ```
+
+4. Use a `thread_id` in the config to persist state across runs:
+
+   ```ts
+   const config = { configurable: { thread_id: 'my-thread-1' } };
+   await graph.invoke({ messages: [...] }, config);
+   ```
+
+See `src/langgraph-postgres-checkpointer.ts` for full usage examples, including using an existing `pg.Pool`.
 
 ## IDE Run Configurations (`.run/`)
 

@@ -10,7 +10,7 @@ async function main() {
   if (!prUrl) {
     const response = await inquirer.prompt([
       {
-        type: 'editor',
+        type: 'input',
         name: 'prUrl',
         message: 'Enter GitHub PR URL (e.g. https://github.com/owner/repo/pull/123):',
       },

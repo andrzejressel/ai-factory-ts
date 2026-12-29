@@ -1,0 +1,63 @@
+# AGENTS.md Update Agent (`src/agents/agents-update/`)
+
+## Purpose
+
+The **AGENTS.md Update Agent** is a headless coding agent that reviews the codebase and ensures `AGENTS.md` stays up to date. It runs inside a Docker sandbox, explores the repository structure, reads key source files, compares them against the current `AGENTS.md`, and updates `AGENTS.md` if discrepancies are found. It then commits and pushes the change to a new branch and opens a pull request.
+
+## Entry point
+
+- `src/agents/agents-update/index.ts` — main entry point (exports and runs `main()`).
+
+## What it does
+
+1. **Logs** that the AGENTS.md Update Agent is starting with its fixed prompt.
+2. **Creates a Docker sandbox** using `DockerSandboxSandbox.create()` with a sandbox kit from `config.yaml`.
+3. **Clones the repository** (`https://github.com/andrzejressel/ai-factory-ts.git`) into `/home/agent/workspace/code` inside the sandbox.
+4. **Creates a deep agent** (`createDeepAgent`) with:
+   - LLM: `nvidia/nemotron-3.5-super-vl-120b-a12b` via NVIDIA API (`NVIDIA_API_KEY` env var required).
+   - System prompt: `researchInstructions` — steers the agent as a headless coding agent in a sandboxed environment.
+   - Memory: `AGENTS.md` from the target directory.
+   - Backend: the Docker sandbox.
+5. **Invokes the agent** with a fixed prompt (`agentsUpdatePrompt`) that instructs it to:
+   - Read the current `AGENTS.md`.
+   - Explore the codebase structure (`src/` directory and other relevant files).
+   - Read key source files (`src/index.ts`, `src/pr-agent.ts`, `src/pr-main.ts`, `src/docker-sandbox-sandbox.ts`, `src/git.ts`, `src/utils.ts`, `package.json`, `tsconfig.json`, `vitest.config.ts`, `vitest.integration.config.ts`).
+   - Compare `AGENTS.md` against the actual state of the codebase (key file descriptions, test instructions, new files/scripts/dependencies, stale notes).
+   - Update `AGENTS.md` if out of date; make no changes if already accurate.
+   - Only modify `AGENTS.md` — do not change any other files.
+   Invocation is wrapped with `traceAgent('deepAgentResearch', ...)` for LangSmith observability.
+6. **Formats the code** by running `npm run format` inside the sandbox.
+7. **Computes the git diff** (stages all changes via `git add -A`, then `git diff --cached`).
+8. **If no changes detected**, logs that `AGENTS.md` is already up to date and exits without committing.
+9. **Generates commit information** (commit title, message, branch name) using a structured LLM agent, wrapped with `traceAgent('generateCommitInformation', ...)`. Refuses to commit directly to `main`.
+10. **Commits and pushes** the changes to a new branch on the remote.
+11. **Creates a pull request** on GitHub (`andrzejressel/ai-factory-ts`) whose body notes that the PR was created to update `AGENTS.md` and includes the fixed update prompt.
+12. **Closes the sandbox** in a `finally` block.
+
+## What it changes
+
+- Modifies only `AGENTS.md` (at the repository root) to reflect the current state of the codebase.
+- Runs `npm run format` (Prettier) to format changed files.
+- Commits all staged changes to a new branch and pushes to `origin`.
+- Opens a GitHub pull request from the new branch against `main`.
+- Requires `NVIDIA_API_KEY` environment variable (LLM) and `GITHUB_TOKEN` (for creating the PR via Octokit).
+
+## Dependencies
+
+- `deepagents` — `createDeepAgent`, `BaseSandbox`
+- `@langchain/openai` — `ChatOpenAI`
+- `octokit` — GitHub API client for PR creation
+- `langchain` — `createAgent`, `toolStrategy`
+- `zod` — structured output schema
+- `src/docker-sandbox-sandbox.ts` — `DockerSandboxSandbox`
+- `src/git.ts` — `getGitDiff`
+- `src/utils.ts` — `shQuote`
+- `src/observability.ts` — `traceAgent`
+- `src/config.ts` — `getSandboxKit`
+- Environment variables: `NVIDIA_API_KEY`, `GITHUB_TOKEN`
+
+## Notes
+
+- The agent is instrumented with LangSmith via `traceAgent` for both the deep agent stream and the commit-information generation.
+- The prompt is fixed (not user-provided); it always reviews the codebase and updates `AGENTS.md` if required.
+- Runs `npm ci` after cloning to ensure dependencies are installed before the agent runs.

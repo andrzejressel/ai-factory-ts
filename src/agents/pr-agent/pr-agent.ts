@@ -1,18 +1,18 @@
 import { createDeepAgent } from 'deepagents';
-import { DockerSandboxSandbox } from './docker-sandbox-sandbox.ts';
+import { DockerSandboxSandbox } from '../../docker-sandbox-sandbox.ts';
 import { ChatOpenAI } from '@langchain/openai';
 import { Octokit } from 'octokit';
 
 import * as z from 'zod';
 import { createAgent, toolStrategy } from 'langchain';
 import type { BaseLanguageModel } from '@langchain/core/language_models/base';
-import { shQuote } from './utils.ts';
-import { getGitDiff } from './git.ts';
-import { traceAgent } from './observability.ts';
-import { getSandboxKit } from './config.ts';
+import { shQuote } from '../../utils.ts';
+import { getGitDiff } from '../../git.ts';
+import { traceAgent } from '../../observability.ts';
+import { getSandboxKit } from '../../config.ts';
 
-// System prompt to steer the agent to fix code based on failed CI logs
-const fixFailedActionsInstructions = `You are a headless coding agent running in a sandboxed environment. You have access to a filesystem and can execute shell commands. Your task is to analyze logs from failed GitHub Actions workflow runs on a pull request and fix the code so that the checks pass. The repository has been checked out from the PR's head branch. You will be provided with the failed job logs. Please analyze the errors, make the necessary code changes to fix them, and ensure the fixes are correct. Please ensure that you follow best practices for security and efficiency while performing your tasks. The code is stored in /home/agent/workspace/code directory`;
+// System prompt to steer the agent to execute a user-provided command on a PR branch
+const prAgentInstructions = `You are a headless coding agent running in a sandboxed environment. You have access to a filesystem and can execute shell commands. Your task is to execute the user-provided command on the codebase that has been checked out from a pull request branch. Make the necessary changes to satisfy the command. Please ensure that you follow best practices for security and efficiency while performing your tasks. The code is stored in /home/agent/workspace/code directory`;
 
 /**
  * Parses a GitHub pull request URL into its components.
@@ -33,22 +33,6 @@ function parsePrUrl(prUrl: string): { owner: string; repo: string; pullNumber: n
     repo: match[2],
     pullNumber: parseInt(match[3], 10),
   };
-}
-
-/**
- * Clones a repository into the target directory inside the sandbox.
- */
-async function cloneRepository(
-  sandbox: DockerSandboxSandbox,
-  repoUrl: string,
-  targetDir: string
-): Promise<void> {
-  const commandResponse = await sandbox.execute(`git clone ${repoUrl} ${targetDir}`);
-  if (commandResponse.exitCode !== 0) {
-    throw new Error(
-      `Failed to clone repository. Exit code: ${commandResponse.exitCode}. Output: ${commandResponse.output}`
-    );
-  }
 }
 
 /**
@@ -107,121 +91,39 @@ async function generateCommitInformation(
 }
 
 /**
- * Fetches failed GitHub Actions workflow runs for a given commit SHA.
- * Returns workflow run IDs and their associated failed job IDs.
+ * Clones a repository into the target directory inside the sandbox.
  */
-async function getFailedWorkflowRuns(
-  octokit: Octokit,
-  owner: string,
-  repo: string,
-  headSha: string
-): Promise<Array<{ runId: number; runName: string; runNumber: number }>> {
-  console.log(`Fetching workflow runs for commit ${headSha}...`);
-
-  // List workflow runs for the repo, filtered by the head SHA
-  const runsResponse = await octokit.rest.actions.listWorkflowRunsForRepo({
-    owner,
-    repo,
-    head_sha: headSha,
-    per_page: 10,
-  });
-
-  const failedRuns: Array<{ runId: number; runName: string; runNumber: number }> = [];
-
-  for (const run of runsResponse.data.workflow_runs) {
-    if (run.status === 'completed' && run.conclusion === 'failure') {
-      failedRuns.push({
-        runId: run.id,
-        runName: run.name ?? 'Unknown workflow',
-        runNumber: run.run_number,
-      });
-      console.log(
-        `Found failed workflow run: ${run.name ?? 'Unknown'} (run #${run.run_number}, id: ${run.id})`
-      );
-    }
+async function cloneRepository(
+  sandbox: DockerSandboxSandbox,
+  repoUrl: string,
+  targetDir: string
+): Promise<void> {
+  const commandResponse = await sandbox.execute(`git clone ${repoUrl} ${targetDir}`);
+  if (commandResponse.exitCode !== 0) {
+    throw new Error(
+      `Failed to clone repository. Exit code: ${commandResponse.exitCode}. Output: ${commandResponse.output}`
+    );
   }
-
-  return failedRuns;
 }
 
 /**
- * Fetches failed jobs for a given workflow run.
- * Returns job IDs and their names.
- */
-async function getFailedJobsForRun(
-  octokit: Octokit,
-  owner: string,
-  repo: string,
-  runId: number
-): Promise<Array<{ jobId: number; jobName: string }>> {
-  console.log(`Fetching jobs for workflow run ${runId}...`);
-
-  const jobsResponse = await octokit.rest.actions.listJobsForWorkflowRun({
-    owner,
-    repo,
-    run_id: runId,
-    per_page: 100,
-  });
-
-  const failedJobs: Array<{ jobId: number; jobName: string }> = [];
-
-  for (const job of jobsResponse.data.jobs) {
-    if (job.conclusion === 'failure' || job.conclusion === 'cancelled') {
-      failedJobs.push({
-        jobId: job.id,
-        jobName: job.name ?? 'Unknown job',
-      });
-      console.log(`Found failed job: ${job.name ?? 'Unknown'} (id: ${job.id})`);
-    }
-  }
-
-  return failedJobs;
-}
-
-/**
- * Downloads logs for a given job.
- * Returns the log content as a string.
- */
-async function downloadJobLogs(
-  octokit: Octokit,
-  owner: string,
-  repo: string,
-  jobId: number
-): Promise<string> {
-  console.log(`Downloading logs for job ${jobId}...`);
-
-  const logResponse = await octokit.rest.actions.downloadJobLogsForWorkflowRun({
-    owner,
-    repo,
-    job_id: jobId,
-  });
-
-  // The response is a redirect; Octokit follows redirects automatically.
-  // The log content is returned as a text/plain body.
-  const logContent = logResponse.data as unknown as string;
-
-  console.log(`Downloaded ${logContent.length} bytes of logs for job ${jobId}.`);
-  return logContent;
-}
-
-/**
- * Runs the PR fix-failed-actions workflow:
+ * Runs the PR-based agent workflow:
  *  1. Parses the PR URL to get owner, repo, and pull number.
- *  2. Queries the GitHub API for the PR's head branch and head SHA.
- *  3. Fetches failed workflow runs and jobs for the PR's head commit.
- *  4. Downloads logs from failed jobs.
- *  5. Clones the head repository into the sandbox.
- *  6. Checks out the PR's head branch.
- *  7. Runs a deep agent with the failed logs to fix the code.
- *  8. Formats the code.
- *  9. Generates commit information from the git diff.
- * 10. Commits and pushes the changes back to the PR's head branch.
+ *  2. Queries the GitHub API for the PR's head branch and head repository.
+ *  3. Clones the head repository into the sandbox.
+ *  4. Checks out and pulls the PR's head branch.
+ *  5. Runs a deep agent with the user-provided command.
+ *  6. Formats the code.
+ *  7. Generates commit information from the git diff.
+ *  8. Commits and pushes the changes back to the PR's head branch.
  *
  * @param prUrl - GitHub pull request URL (e.g. https://github.com/owner/repo/pull/123)
+ * @param command - The command to pass to the agent
  */
-export async function runPrFixFailedActions(prUrl: string): Promise<void> {
-  console.log('=== PR Fix Failed Actions Workflow ===');
+export async function runPrAgent(prUrl: string, command: string): Promise<void> {
+  console.log('=== PR Agent Workflow ===');
   console.log(`PR URL: ${prUrl}`);
+  console.log(`Command: ${command}`);
 
   // 1. Parse the PR URL
   const { owner, repo, pullNumber } = parsePrUrl(prUrl);
@@ -253,61 +155,7 @@ export async function runPrFixFailedActions(prUrl: string): Promise<void> {
     throw new Error(`Unexpected head repository full_name: ${headRepoFull}`);
   }
 
-  // 3. Find failed workflow runs and jobs for the head commit
-  console.log('Searching for failed GitHub Actions workflow runs...');
-  const failedRuns = await getFailedWorkflowRuns(octokit, owner, repo, headSha);
-
-  if (failedRuns.length === 0) {
-    console.log('No failed workflow runs found for this commit. Nothing to fix.');
-    return;
-  }
-
-  // Collect all failed job logs
-  const failedJobLogs: Array<{
-    jobName: string;
-    runName: string;
-    runNumber: number;
-    logs: string;
-  }> = [];
-
-  for (const run of failedRuns) {
-    const failedJobs = await getFailedJobsForRun(octokit, owner, repo, run.runId);
-
-    for (const job of failedJobs) {
-      try {
-        const logs = await downloadJobLogs(octokit, owner, repo, job.jobId);
-        failedJobLogs.push({
-          jobName: job.jobName,
-          runName: run.runName,
-          runNumber: run.runNumber,
-          logs,
-        });
-      } catch (error) {
-        console.warn(`Failed to download logs for job ${job.jobId} (${job.jobName}): ${error}`);
-      }
-    }
-  }
-
-  if (failedJobLogs.length === 0) {
-    console.log('No failed job logs could be retrieved. Nothing to fix.');
-    return;
-  }
-
-  console.log(`Retrieved logs from ${failedJobLogs.length} failed job(s).`);
-
-  // Build the command for the agent from the failed logs
-  let command = `The following GitHub Actions jobs failed on PR #${pullNumber} (${owner}/${repo}).\n\n`;
-  command += `Head branch: ${headBranch}\nHead SHA: ${headSha}\n\n`;
-  command += `Please analyze the error logs below and fix the code in the repository so that these checks pass.\n\n`;
-
-  for (const jobLog of failedJobLogs) {
-    command += `=== Job: ${jobLog.jobName} (Workflow: ${jobLog.runName}, Run #${jobLog.runNumber}) ===\n`;
-    command += `\`\`\`\n${jobLog.logs}\n\`\`\`\n\n`;
-  }
-
-  command += `Make the necessary code changes to fix these failures. After fixing, verify your changes are correct.`;
-
-  // 4. Create the sandbox
+  // 3. Create the sandbox
   console.log('Creating sandbox...');
   const sandbox = await DockerSandboxSandbox.create({
     kit: await getSandboxKit(),
@@ -322,7 +170,7 @@ export async function runPrFixFailedActions(prUrl: string): Promise<void> {
     await cloneRepository(sandbox, cloneUrl, targetDir);
     console.log('Repository cloned successfully.');
 
-    // 5. Checkout the PR's head branch
+    // 4. Checkout and pull the PR's head branch
     console.log(`Checking out branch ${headBranch} at ${headSha}...`);
     const checkoutResponse = await sandbox.execute(
       `cd ${targetDir} && git checkout -b ${shQuote(headBranch)} ${shQuote(headSha)} && git pull origin ${shQuote(headBranch)}`
@@ -361,7 +209,7 @@ export async function runPrFixFailedActions(prUrl: string): Promise<void> {
     }
     console.log('npm ci completed successfully.');
 
-    // 6. Create and run the deep agent
+    // 5. Create and run the deep agent
     const llmWithCustomURL = new ChatOpenAI({
       model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
       temperature: 1,
@@ -381,10 +229,10 @@ export async function runPrFixFailedActions(prUrl: string): Promise<void> {
       model: llmWithCustomURL,
       memory: [`${targetDir}/AGENTS.md`],
       backend: sandbox,
-      systemPrompt: fixFailedActionsInstructions,
+      systemPrompt: prAgentInstructions,
     });
 
-    console.log('Invoking agent with failed action logs...');
+    console.log('Invoking agent with command...');
 
     const tracedStream = await traceAgent<
       { messages: { role: string; content: string }[] },
@@ -407,7 +255,7 @@ export async function runPrFixFailedActions(prUrl: string): Promise<void> {
       ],
     });
 
-    // 7. Format code before commit
+    // 6. Format code before commit
     console.log('Formatting code before commit...');
     const formatResponse = await sandbox.execute(`cd ${targetDir} && npm run format`);
     if (formatResponse.exitCode !== 0) {
@@ -417,11 +265,11 @@ export async function runPrFixFailedActions(prUrl: string): Promise<void> {
     }
     console.log('Code formatted successfully.');
 
-    // 8. Get git diff (throws if empty)
+    // 7. Get git diff (throws if empty)
     const gitDiff = await getGitDiff(sandbox);
     console.log('Git diff after agent modifications:\n', gitDiff);
 
-    // 9. Generate commit information
+    // 8. Generate commit information
     const { commitTitle, commitMessage } = await generateCommitInformation(
       llmWithCustomURL,
       gitDiff
@@ -429,7 +277,7 @@ export async function runPrFixFailedActions(prUrl: string): Promise<void> {
     console.log('Generated commit title:', commitTitle);
     console.log('Generated commit message:', commitMessage);
 
-    // 10. Commit and push back to the PR's head branch
+    // 9. Commit and push back to the PR's head branch (existing branch, no new branch checkout)
     const commitResponse = await sandbox.execute(
       `cd ${targetDir} && git add . && git commit -m ${shQuote(commitTitle)} -m ${shQuote(commitMessage)} && git push origin ${shQuote(headBranch)}`
     );
@@ -443,10 +291,10 @@ export async function runPrFixFailedActions(prUrl: string): Promise<void> {
       `Successfully committed and pushed to branch ${headBranch} on ${headOwner}/${headRepoName}.`
     );
   } catch (error) {
-    console.error('=== PR FIX FAILED ACTIONS WORKFLOW FAILED ===');
+    console.error('=== PR AGENT WORKFLOW FAILED ===');
     console.error(error);
-    console.error('\n=== DEBUG: The PR URL that was used ===');
-    console.error(prUrl);
+    console.error('\n=== DEBUG: The command that was used ===');
+    console.error(command);
     console.error('=== END DEBUG ===\n');
     throw error;
   } finally {

@@ -40,9 +40,15 @@ export class DockerSandboxSandbox extends BaseSandbox {
       }
     }
     const process = spawn('sbx', args);
+    const chunks: Buffer[] = [];
+    process.stdout.on('data', (chunk) => chunks.push(chunk));
+    process.stderr.on('data', (chunk) => chunks.push(chunk));
     const [code] = await once(process, 'exit');
     if (code !== 0) {
-      throw new Error(`Failed to create sandbox with id ${id}. Exit code: ${code}`);
+      const output = Buffer.concat(chunks).toString();
+      throw new Error(
+        `Failed to create sandbox with id ${id}. Exit code: ${code}. Output: ${output}`
+      );
     }
     return new DockerSandboxSandbox({ id });
   }
@@ -52,9 +58,15 @@ export class DockerSandboxSandbox extends BaseSandbox {
       throw new Error(`Sandbox with id ${this.id} is already closed.`);
     }
     const process = spawn('sbx', ['delete', this.id, '--no-input', '--debug', '--force']);
+    const chunks: Buffer[] = [];
+    process.stdout.on('data', (chunk) => chunks.push(chunk));
+    process.stderr.on('data', (chunk) => chunks.push(chunk));
     const [code] = await once(process, 'exit');
     if (code !== 0) {
-      throw new Error(`Failed to delete sandbox with id ${this.id}. Exit code: ${code}`);
+      const output = Buffer.concat(chunks).toString();
+      throw new Error(
+        `Failed to delete sandbox with id ${this.id}. Exit code: ${code}. Output: ${output}`
+      );
     }
     this.#isRunning = false;
   }

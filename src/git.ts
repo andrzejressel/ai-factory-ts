@@ -141,6 +141,40 @@ async function generatePrTitleAndDescription(
 }
 
 /**
+ * Creates a pull request on GitHub with a temporary title and description,
+ * then generates proper title and description from the full PR diff (base..head)
+ * and updates the PR with them.
+ *
+ * Callers must ensure all changes are pushed before running this function.
+ */
+export async function createPullRequest(
+  model: BaseLanguageModel,
+  octokit: Octokit,
+  owner: string,
+  repo: string,
+  headBranch: string,
+  baseBranch: string,
+  tempTitle: string,
+  tempBody: string
+): Promise<void> {
+  // 1. Create PR with temporary title and description
+  const prResponse = await octokit.rest.pulls.create({
+    owner,
+    repo,
+    title: tempTitle,
+    head: headBranch,
+    base: baseBranch,
+    body: tempBody,
+  });
+
+  const pullNumber = prResponse.data.number;
+  console.log('Pull request created:', prResponse.data.html_url);
+
+  // 2. Generate proper title and description from the full PR diff and update the PR
+  await updatePrDescription(model, octokit, owner, repo, pullNumber, baseBranch, headBranch);
+}
+
+/**
  * Updates the pull request title and description on GitHub.
  * Generates both the title and description from the full PR diff (base..head),
  * so they reflect the actual PR content rather than any commit title/message.

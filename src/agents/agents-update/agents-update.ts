@@ -7,7 +7,7 @@ import * as z from 'zod';
 import { createAgent, toolStrategy } from 'langchain';
 import type { BaseLanguageModel } from '@langchain/core/language_models/base';
 import { shQuote } from '../../utils.ts';
-import { getGitDiff } from '../../git.ts';
+import { getGitDiff, createPullRequest } from '../../git.ts';
 import { traceAgent } from '../../observability.ts';
 import { getSandboxKit, getSandboxNetworkUrls } from '../../config.ts';
 import { createPostgresCheckpointer } from '../../langgraph-postgres-checkpointer.ts';
@@ -107,52 +107,6 @@ async function generateCommitInformation(
 }
 
 /**
- * Creates a pull request on GitHub with the commit message as the PR description.
- * The original user prompt is kept only in the commit description, not in the PR description.
- */
-async function createPullRequest(
-  branchName: string,
-  commitTitle: string,
-  commitMessage: string
-): Promise<void> {
-  const repoOwner = 'andrzejressel';
-  const repoName = 'ai-factory-ts';
-  const baseBranch = 'main';
-
-  const octokit = new Octokit({
-    auth:
-      process.env['GITHUB_TOKEN'] ||
-      (() => {
-        throw new Error('GITHUB_TOKEN environment variable is not set');
-      })(),
-  });
-
-  const prBody = [
-    `## Summary`,
-    ``,
-    commitMessage,
-    ``,
-    `## Changes`,
-    ``,
-    `This pull request was created automatically by the headless coding agent to update AGENTS.md.`,
-    ``,
-    `Branch: \`${branchName}\``,
-    `Base: \`${baseBranch}\``,
-  ].join('\n');
-
-  const prResponse = await octokit.rest.pulls.create({
-    owner: repoOwner,
-    repo: repoName,
-    title: commitTitle,
-    head: branchName,
-    base: baseBranch,
-    body: prBody,
-  });
-
-  console.log('Pull request created:', prResponse.data.html_url);
-}
-
-/**
  * Runs the AGENTS.md update agent workflow:
  *  1. Creates a Docker sandbox
  *  2. Clones the repository into the sandbox
@@ -175,6 +129,14 @@ export async function runAgentsUpdateAgent(): Promise<void> {
 
     try {
       const llmWithCustomURL = createSharedModel();
+
+      const octokit = new Octokit({
+        auth:
+          process.env['GITHUB_TOKEN'] ||
+          (() => {
+            throw new Error('GITHUB_TOKEN environment variable is not set');
+          })(),
+      });
 
       const targetDir = '/home/agent/workspace/code';
 
@@ -258,7 +220,16 @@ export async function runAgentsUpdateAgent(): Promise<void> {
         throw new Error(`Failed to commit changes. Exit code: ${commandResponse1.exitCode}`);
       }
 
-      await createPullRequest(trimmedBranchName, commitTitle, commitMessage);
+      await createPullRequest(
+        llmWithCustomURL,
+        octokit,
+        'andrzejressel',
+        'ai-factory-ts',
+        trimmedBranchName,
+        'main',
+        commitTitle,
+        commitMessage
+      );
     } catch (error) {
       console.error('=== WORKFLOW FAILED ===');
       console.error(error);

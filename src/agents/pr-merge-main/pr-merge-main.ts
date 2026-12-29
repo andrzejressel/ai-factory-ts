@@ -321,38 +321,6 @@ export async function runPrMergeMain(prUrl: string): Promise<void> {
       console.log('Merge completed successfully without conflicts.');
     }
 
-    // Generate commit information for the merge (includes original merge context in commit message)
-    const llmWithCustomURL = createSharedModel();
-
-    const mergeContext = `Merge branch '${baseBranch}' into ${headBranch}`;
-
-    // Get the diff of the merge commit to base commit message generation on
-    const diffResponse = await sandbox.execute(`cd ${targetDir} && git diff HEAD~1 HEAD`);
-    const gitDiff = diffResponse.output.trim();
-
-    let commitTitle = mergeContext;
-    let commitMessage = mergeContext;
-
-    if (gitDiff) {
-      const { commitTitle: generatedTitle, commitMessage: generatedMessage } =
-        await generateCommitInformation(llmWithCustomURL, gitDiff, mergeContext);
-      commitTitle = generatedTitle;
-      commitMessage = generatedMessage;
-      console.log('Generated commit title:', commitTitle);
-      console.log('Generated commit message:', commitMessage);
-    }
-
-    // Amend the last commit (merge commit or conflict resolution commit) with the proper message
-    const amendResponse = await sandbox.execute(
-      `cd ${targetDir} && git commit --amend -m ${shQuote(commitTitle)} -m ${shQuote(commitMessage)}`
-    );
-    if (amendResponse.exitCode !== 0) {
-      throw new Error(
-        `Failed to amend commit. Exit code: ${amendResponse.exitCode}. Output: ${amendResponse.output}`
-      );
-    }
-    console.log('Commit amended with proper title and message.');
-
     // 7. Push back to the head branch
     console.log(`Pushing changes to ${headBranch}...`);
     const pushResponse = await sandbox.execute(
@@ -366,6 +334,7 @@ export async function runPrMergeMain(prUrl: string): Promise<void> {
 
     // 8. Update PR title and description on GitHub after changes are pushed
     // The PR title and description are generated from the full PR diff (base..head).
+    const llmWithCustomURL = createSharedModel();
     await updatePrDescription(
       llmWithCustomURL,
       octokit,

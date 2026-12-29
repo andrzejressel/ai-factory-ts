@@ -20,7 +20,7 @@
     "@langchain/openai": "^1.9.0",
     "deepagents": "^1.17.3",
     "express": "^5.3.0",
-    "inquirer": "^12.11.1",
+    "inquirer": "^16.0.0",
     "langchain": "^1.6.13",
     "octokit": "^5.0.0",
     "pg": "^8.23.1",

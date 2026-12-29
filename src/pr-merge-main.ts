@@ -302,6 +302,36 @@ export async function runPrMergeMain(prUrl: string): Promise<void> {
     console.log(
       `Successfully merged ${baseBranch} into ${headBranch} and pushed to ${headOwner}/${headRepoName}.`
     );
+
+    // 8. Regenerate the PR description after every change
+    const prBody = [
+      `## Summary`,
+      ``,
+      `Merged branch \`${baseBranch}\` into \`${headBranch}\` via the headless coding agent.`,
+      ``,
+      `## Changes`,
+      ``,
+      `This pull request was updated automatically by the headless coding agent after merging ${baseBranch} into ${headBranch}.`,
+      ``,
+      `Branch: \`${headBranch}\``,
+      `Base: \`${baseBranch}\``,
+    ].join('\n');
+
+    console.log('Updating PR description on GitHub...');
+    const updatePrResponse = await octokit.rest.pulls.update({
+      owner,
+      repo,
+      pull_number: pullNumber,
+      title: `Merge ${baseBranch} into ${headBranch}`,
+      body: prBody,
+    });
+    if (updatePrResponse.status !== 200) {
+      console.warn(
+        `Warning: Failed to update PR description. Status: ${updatePrResponse.status}. Output: ${JSON.stringify(updatePrResponse.data)}`
+      );
+    } else {
+      console.log('PR description updated successfully.');
+    }
   } catch (error) {
     console.error('=== PR MERGE MAIN WORKFLOW FAILED ===');
     console.error(error);

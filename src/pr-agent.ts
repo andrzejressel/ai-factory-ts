@@ -276,9 +276,12 @@ export async function runPrAgent(prUrl: string, command: string): Promise<void> 
     console.log('Generated commit title:', commitTitle);
     console.log('Generated commit message:', commitMessage);
 
-    // 9. Commit and push back to the PR's head branch (existing branch, no new branch checkout)
+    // 9. Build the final commit message with the original command included
+    const commitMessageWithPrompt = `${commitMessage}\n\nOriginal Prompt:\n${command}`;
+
+    // 10. Commit and push back to the PR's head branch (existing branch, no new branch checkout)
     const commitResponse = await sandbox.execute(
-      `cd ${targetDir} && git add . && git commit -m ${shQuote(commitTitle)} -m ${shQuote(commitMessage)} && git push origin ${shQuote(headBranch)}`
+      `cd ${targetDir} && git add . && git commit -m ${shQuote(commitTitle)} -m ${shQuote(commitMessageWithPrompt)} && git push origin ${shQuote(headBranch)}`
     );
     if (commitResponse.exitCode !== 0) {
       console.error(`Failed to commit and push changes. Exit code: ${commitResponse.exitCode}`);
@@ -289,6 +292,40 @@ export async function runPrAgent(prUrl: string, command: string): Promise<void> 
     console.log(
       `Successfully committed and pushed to branch ${headBranch} on ${headOwner}/${headRepoName}.`
     );
+
+    // 11. Regenerate the PR description after every change (include original prompt)
+    const prBody = [
+      `## Summary`,
+      ``,
+      commitMessage,
+      ``,
+      `## Original Prompt`,
+      ``,
+      `> ${command.replace(/\n/g, '\n> ')}`,
+      ``,
+      `## Changes`,
+      ``,
+      `This pull request was updated automatically by the headless coding agent based on the prompt above.`,
+      ``,
+      `Branch: \`${headBranch}\``,
+      `Base: \`${pr.base.ref}\``,
+    ].join('\n');
+
+    console.log('Updating PR description on GitHub...');
+    const updatePrResponse = await octokit.rest.pulls.update({
+      owner,
+      repo,
+      pull_number: pullNumber,
+      title: commitTitle,
+      body: prBody,
+    });
+    if (updatePrResponse.status !== 200) {
+      console.warn(
+        `Warning: Failed to update PR description. Status: ${updatePrResponse.status}. Output: ${JSON.stringify(updatePrResponse.data)}`
+      );
+    } else {
+      console.log('PR description updated successfully.');
+    }
   } catch (error) {
     console.error('=== PR AGENT WORKFLOW FAILED ===');
     console.error(error);

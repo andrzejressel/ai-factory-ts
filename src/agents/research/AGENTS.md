@@ -14,18 +14,22 @@ The **Research Agent** is a general-purpose headless coding agent that runs insi
 2. **Creates a Docker sandbox** using `DockerSandboxSandbox.create()` with a sandbox kit loaded from `config.yaml`.
 3. **Clones the repository** (`https://github.com/andrzejressel/ai-factory-ts.git`) into `/home/agent/workspace/code` inside the sandbox.
 4. **Installs dependencies** by running `npm ci` inside the sandbox.
-5. **Creates a deep agent** (`createDeepAgent` from `deepagents`) with:
+5. **Runs a PLANNING agent (read-only)** (`createDeepAgent` with `planningInstructions`) to explore the codebase and generate a detailed execution plan:
+   - The planning agent has read-only access (can only read files, list directories, execute read-only shell commands)
+   - It outputs a structured plan including: task understanding, files to examine, proposed changes, implementation steps, and potential risks
+   - Wrapped with `traceAgent('deepAgentPlanning', ...)` for LangSmith observability
+6. **Creates the main deep agent** (`createDeepAgent` from `deepagents`) with:
    - LLM: `nvidia/nemotron-3.5-super-vl-120b-a12b` via NVIDIA API (`NVIDIA_API_KEY` env var required).
    - System prompt: `researchInstructions` — steers the agent to act as a headless coding agent performing research and gathering information.
    - Memory: `AGENTS.md` from the target directory.
    - Backend: the Docker sandbox.
-6. **Invokes the agent** with the user-provided message, streaming updates and logging each chunk. Invocation is wrapped with `traceAgent('deepAgentResearch', ...)` for LangSmith observability.
-7. **Formats the code** by running `npm run format` inside the sandbox.
-8. **Computes the git diff** (stages all changes via `git add -A`, then `git diff --cached`).
-9. **Generates commit information** (commit title, message, branch name) using the centralized `generateCommitInformationWithBranch` utility from `src/utils/generate-commit-info.ts`, which uses a structured LLM agent (`createAgent` with `toolStrategy` + zod schema), wrapped with `traceAgent('generateCommitInformation', ...)`. Refuses to commit directly to `main` or `master` — this validation is now part of the utility's contract; callers do not need to check.
-10. **Commits and pushes** the changes to a new branch on the remote.
-11. **Creates a pull request** on GitHub (`andrzejressel/ai-factory-ts`) whose body includes the original user prompt and the generated commit message.
-12. **Closes the sandbox** in a `finally` block.
+7. **Invokes the main agent** with the user-provided message plus the generated plan as context, streaming updates and logging each chunk. Invocation is wrapped with `traceAgent('deepAgentResearch', ...)` for LangSmith observability.
+8. **Formats the code** by running `npm run format` inside the sandbox.
+9. **Computes the git diff** (stages all changes via `git add -A`, then `git diff --cached`).
+10. **Generates commit information** (commit title, message, branch name) using the centralized `generateCommitInformationWithBranch` utility from `src/utils/generate-commit-info.ts`, which uses a structured LLM agent (`createAgent` with `toolStrategy` + zod schema), wrapped with `traceAgent('generateCommitInformation', ...)`. Refuses to commit directly to `main` or `master` — this validation is now part of the utility's contract; callers do not need to check.
+11. **Commits and pushes** the changes to a new branch on the remote.
+12. **Creates a pull request** on GitHub (`andrzejressel/ai-factory-ts`) whose body includes the original user prompt and the generated commit message.
+13. **Closes the sandbox** in a `finally` block.
 
 ## What it changes
 

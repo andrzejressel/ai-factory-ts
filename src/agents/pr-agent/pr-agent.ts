@@ -11,6 +11,24 @@ import { getSandboxKit, getSandboxNetworkUrls } from '../../config.ts';
 import { createPostgresCheckpointer } from '../../langgraph-postgres-checkpointer.ts';
 import { generateCommitInformationForExistingBranch } from '../../utils/generate-commit-info.ts';
 
+// System prompt for the planning agent - read-only exploration and plan generation
+const planningInstructions = `You are a planning agent running in a sandboxed environment. Your task is to explore the codebase and generate a detailed execution plan for the given task.
+
+IMPORTANT: You are in PLANNING MODE ONLY. You must NOT make any modifications to the codebase. You can only:
+- Read files (using the read tool)
+- List directories (using the list tool)
+- Execute read-only shell commands (like grep, find, cat, etc.)
+- Search for patterns in the codebase
+
+Your output should be a comprehensive plan that includes:
+1. **Understanding of the task** - What needs to be accomplished
+2. **Files to examine** - Key files/directories that need to be reviewed
+3. **Proposed changes** - Specific modifications needed, with file paths
+4. **Implementation steps** - Ordered list of steps to execute
+5. **Potential risks/issues** - Any concerns or edge cases to consider
+
+Format your response as a clear, structured plan that another agent can follow to implement the changes.`;
+
 // System prompt to steer the agent to execute a user-provided command on a PR branch
 const prAgentInstructions = `You are a headless coding agent running in a sandboxed environment. You have access to a filesystem and can execute shell commands. Your task is to execute the user-provided command on the codebase that has been checked out from a pull request branch. Make the necessary changes to satisfy the command. Please ensure that you follow best practices for security and efficiency while performing your tasks. The code is stored in /home/agent/workspace/code directory`;
 
@@ -57,10 +75,13 @@ async function cloneRepository(
  *  2. Queries the GitHub API for the PR's head branch and head repository.
  *  3. Clones the head repository into the sandbox.
  *  4. Checks out and pulls the PR's head branch.
- *  5. Runs a deep agent with the user-provided command.
- *  6. Formats the code.
- *  7. Generates commit information from the git diff.
- *  8. Commits and pushes the changes back to the PR's head branch.
+ *  5. Installs dependencies.
+ *  6. Runs a PLANNING agent (read-only) to generate an execution plan.
+ *  7. Runs the main deep agent with the command + generated plan.
+ *  8. Formats the code.
+ *  9. Generates commit information from the git diff.
+ *  10. Commits and pushes the changes back to the PR's head branch.
+ *  11. Updates PR title and description on GitHub.
  *
  * @param prUrl - GitHub pull request URL (e.g. https://github.com/owner/repo/pull/123)
  * @param command - The command to pass to the agent
@@ -158,21 +179,37 @@ export async function runPrAgent(prUrl: string, command: string): Promise<void> 
     // Install dependencies after pulling code
     await installDependencies(sandbox, targetDir);
 
-    // 5. Create and run the deep agent
+    // ============ STEP 5: PLANNING PHASE ============
+    console.log('=== PLANNING PHASE ===');
+    console.log('Invoking planning agent (read-only exploration)...');
+
     const llmWithCustomURL = createSharedModel();
 
-    const agent = createDeepAgent({
+    const planningAgent = createDeepAgent({
       model: llmWithCustomURL,
       memory: [`${targetDir}/AGENTS.md`],
       backend: sandbox,
-      systemPrompt: prAgentInstructions,
+      systemPrompt: planningInstructions,
       checkpointer,
     });
 
-    console.log('Invoking agent with command...');
+    const tracedPlanningStream = await traceAgent<
+      { messages: { role: string; content: string }[] },
+      unknown
+    >('deepAgentPlanning', async (args) => {
+      const chunks: unknown[] = [];
+      for await (const chunk of await planningAgent.stream(args, {
+        streamMode: 'updates',
+        configurable: { thread_id: uuidv7() },
+      })) {
+        chunks.push(chunk);
+        console.log('Received planning chunk:', chunk);
+      }
+      return chunks;
+    });
 
-    // Build the agent input with PR diff and description as context
-    const agentContext = [
+    // Build the planning context with PR info
+    const planningContext = [
       `## Pull Request Context`,
       ``,
       `**PR URL:** ${prUrl}`,
@@ -192,6 +229,33 @@ export async function runPrAgent(prUrl: string, command: string): Promise<void> 
       command,
     ].join('\n');
 
+    await tracedPlanningStream({
+      messages: [
+        {
+          role: 'user',
+          content: `Please explore the codebase and create a detailed execution plan for the following task:
+
+${planningContext}
+
+Remember: You are in PLANNING MODE ONLY. Do NOT make any modifications. Only explore and plan.`,
+        },
+      ],
+    });
+
+    console.log('=== PLANNING PHASE COMPLETE ===');
+
+    // ============ STEP 6: EXECUTION PHASE ============
+    console.log('=== EXECUTION PHASE ===');
+    console.log('Invoking main agent with command and plan...');
+
+    const agent = createDeepAgent({
+      model: llmWithCustomURL,
+      memory: [`${targetDir}/AGENTS.md`],
+      backend: sandbox,
+      systemPrompt: prAgentInstructions,
+      checkpointer,
+    });
+
     const tracedStream = await traceAgent<
       { messages: { role: string; content: string }[] },
       unknown
@@ -206,6 +270,33 @@ export async function runPrAgent(prUrl: string, command: string): Promise<void> 
       }
       return chunks;
     });
+
+    // Build the agent input with PR diff, description, and plan as context
+    const agentContext = [
+      `## Pull Request Context`,
+      ``,
+      `**PR URL:** ${prUrl}`,
+      `**Head Branch:** ${headBranch}`,
+      `**Base Branch:** ${pr.base.ref}`,
+      ``,
+      `### PR Description`,
+      ``,
+      prDescription,
+      ``,
+      `### PR Diff (base..head)`,
+      ``,
+      prDiff || '(no diff)',
+      ``,
+      `### Task`,
+      ``,
+      command,
+      ``,
+      `### Execution Plan`,
+      ``,
+      `A planning agent has explored the codebase and created a detailed plan. Please execute this task following the plan. The plan was based on a read-only exploration of the codebase.`,
+      ``,
+      `**IMPORTANT**: The plan was generated by a separate planning agent. You have full read/write access to implement the changes.`,
+    ].join('\n');
 
     await tracedStream({
       messages: [

@@ -5,4 +5,5 @@ sandbox:
   # Optional: whitelist URLs that sandboxes can access (Docker Sandbox network access)
   # See: https://docs.docker.com/ai-governance/local/try-it-out/
   networkUrls:
-    - 'docs.langchain.com'
+    - 'docs.langchain.com:443'
+    - 'build.nvidia.com:443'

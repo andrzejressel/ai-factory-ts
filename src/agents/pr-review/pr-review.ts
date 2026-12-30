@@ -13,14 +13,18 @@ import { createPostgresCheckpointer } from '../../langgraph-postgres-checkpointe
 import * as z from 'zod';
 
 // Zod schema for structured review output
-const reviewCommentsSchema = z.array(
-  z.object({
-    file: z.string().describe('Relative path from repository root'),
-    line: z.number().int().positive().describe('Line number where the issue occurs'),
-    comment: z.string().describe('Detailed explanation of the issue and suggested fix'),
-    severity: z.enum(['low', 'medium', 'high', 'critical']).describe('Severity level of the issue'),
-  })
-);
+const reviewCommentsSchema = z.object({
+  commentReviews: z.array(
+    z.object({
+      file: z.string().describe('Relative path from repository root'),
+      line: z.number().int().positive().describe('Line number where the issue occurs'),
+      comment: z.string().describe('Detailed explanation of the issue and suggested fix'),
+      severity: z
+        .enum(['low', 'medium', 'high', 'critical'])
+        .describe('Severity level of the issue'),
+    })
+  ),
+});
 
 export interface ReviewComment {
   file: string;
@@ -109,10 +113,12 @@ async function extractStructuredReview(
   const tracedInvoke = await traceAgent<
     { messages: { role: string; content: string }[] },
     {
-      structuredResponse?: ReviewComment[] | null;
+      structuredResponse?: { commentReviews: ReviewComment[] } | null;
       messages?: unknown[];
     }
-  >('prReviewExtractor', async (args) => agent.invoke(args));
+  >('prReviewExtractor', async (args) =>
+    agent.invoke(args, { configurable: { thread_id: uuidv7() } })
+  );
 
   const result = await tracedInvoke({
     messages: [
@@ -137,7 +143,7 @@ async function extractStructuredReview(
     );
   }
 
-  return result.structuredResponse;
+  return result.structuredResponse.commentReviews;
 }
 
 /**
@@ -290,7 +296,9 @@ Output your findings as a detailed natural language analysis in your FINAL messa
     const tracedReviewInvoke = await traceAgent<
       { messages: { role: string; content: string }[] },
       { messages?: unknown[] }
-    >('deepAgentPrReview', async (args) => reviewAgent.invoke(args));
+    >('deepAgentPrReview', async (args) =>
+      reviewAgent.invoke(args, { configurable: { thread_id: uuidv7() } })
+    );
 
     const reviewResult = await tracedReviewInvoke({
       messages: [

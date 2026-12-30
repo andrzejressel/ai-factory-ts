@@ -1,4 +1,5 @@
 import { createDeepAgent } from 'deepagents';
+import { toolStrategy } from 'langchain';
 import { DockerSandboxSandbox } from '../../docker-sandbox-sandbox.ts';
 import { createSharedModel } from '../../llm.ts';
 import { Octokit } from 'octokit';
@@ -9,6 +10,17 @@ import { getPrDiff } from '../../git.ts';
 import { traceAgent } from '../../observability.ts';
 import { getSandboxKit, getSandboxNetworkUrls } from '../../config.ts';
 import { createPostgresCheckpointer } from '../../langgraph-postgres-checkpointer.ts';
+import * as z from 'zod';
+
+// Zod schema for structured review output
+const reviewCommentsSchema = z.array(
+  z.object({
+    file: z.string().describe('Relative path from repository root'),
+    line: z.number().int().positive().describe('Line number where the issue occurs'),
+    comment: z.string().describe('Detailed explanation of the issue and suggested fix'),
+    severity: z.enum(['low', 'medium', 'high', 'critical']).describe('Severity level of the issue'),
+  })
+);
 
 // System prompt for the review agent - generates structured review comments
 const prReviewInstructions = `You are a headless coding agent running in a sandboxed environment. You have access to a filesystem and can execute shell commands. Your task is to perform a thorough code review of the pull request changes.
@@ -29,18 +41,7 @@ For each issue you find, provide:
 - **Comment** (detailed explanation of the issue and suggested fix)
 - **Severity** (one of: "low", "medium", "high", "critical")
 
-Output your review findings in the LAST MESSAGE ONLY as a JSON array of objects with this exact structure:
-[
-  {
-    "file": "path/to/file.ts",
-    "line": 42,
-    "comment": "Detailed explanation of the issue and suggested fix",
-    "severity": "high"
-  },
-  ...
-]
-
-Do not include any other text in the final message. The final message must be valid JSON array only.`;
+Output your review findings using the structured response format.`;
 
 /**
  * Parses a GitHub pull request URL into its components.
@@ -195,6 +196,7 @@ export async function runPrReviewAgent(prUrl: string): Promise<ReviewComment[]> 
       backend: sandbox,
       systemPrompt: prReviewInstructions,
       checkpointer,
+      responseFormat: toolStrategy(reviewCommentsSchema),
     });
 
     console.log('Invoking agent for code review...');
@@ -228,22 +230,15 @@ export async function runPrReviewAgent(prUrl: string): Promise<ReviewComment[]> 
 Output your findings as a JSON array in your FINAL message only.`,
     ].join('\n');
 
-    const tracedStream = await traceAgent<
+    const tracedInvoke = await traceAgent<
       { messages: { role: string; content: string }[] },
-      unknown[]
-    >('deepAgentPrReview', async (args) => {
-      const chunks: unknown[] = [];
-      for await (const chunk of await agent.stream(args, {
-        streamMode: 'updates',
-        configurable: { thread_id: uuidv7() },
-      })) {
-        chunks.push(chunk);
-        console.log('Received chunk:', chunk);
+      {
+        structuredResponse?: ReviewComment[] | null;
+        messages?: unknown[];
       }
-      return chunks;
-    });
+    >('deepAgentPrReview', async (args) => agent.invoke(args));
 
-    const streamResult = await tracedStream({
+    const result = await tracedInvoke({
       messages: [
         {
           role: 'user',
@@ -252,64 +247,19 @@ Output your findings as a JSON array in your FINAL message only.`,
       ],
     });
 
-    // Extract the last message from the streamed chunks
-    // The chunks contain updates with messages
-    let lastMessage: { content: string } | null = null;
+    console.log('Generated review comments:', result.structuredResponse);
 
-    for (const chunk of streamResult) {
-      // Chunk structure: { [nodeName]: { messages: [...] } }
-      if (typeof chunk === 'object' && chunk !== null) {
-        for (const key of Object.keys(chunk)) {
-          const update = (chunk as Record<string, unknown>)[key];
-          if (typeof update === 'object' && update !== null && 'messages' in update) {
-            const messages = (update as { messages: unknown[] }).messages;
-            if (Array.isArray(messages) && messages.length > 0) {
-              const msg = messages[messages.length - 1];
-              if (typeof msg === 'object' && msg !== null && 'content' in msg) {
-                lastMessage = msg as { content: string };
-              }
-            }
-          }
-        }
-      }
+    if (result.structuredResponse === undefined) {
+      console.error('Messages from agent:', result.messages);
+      throw new Error('Failed to generate review comments. The structured response is undefined.');
     }
 
-    if (!lastMessage || !lastMessage.content) {
-      throw new Error('Agent did not produce any output');
+    if (result.structuredResponse === null) {
+      console.error('Messages from agent:', result.messages);
+      throw new Error('Failed to generate review comments. The structured response is null.');
     }
 
-    // Parse the JSON from the last message
-    let reviewComments: ReviewComment[];
-    try {
-      // Try to parse the content as JSON
-      const content = lastMessage.content as string;
-      // Find JSON array in the content (in case there's extra text)
-      const jsonMatch = content.match(/\[[\s\S]*\]/);
-      if (jsonMatch) {
-        reviewComments = JSON.parse(jsonMatch[0]);
-      } else {
-        reviewComments = JSON.parse(content);
-      }
-    } catch (error) {
-      console.error('Failed to parse review output as JSON:', error);
-      console.error('Last message content:', lastMessage.content);
-      throw new Error('Agent did not produce valid JSON review output');
-    }
-
-    // Validate the review comments structure
-    for (const comment of reviewComments) {
-      if (
-        !comment.file ||
-        typeof comment.line !== 'number' ||
-        !comment.comment ||
-        !comment.severity
-      ) {
-        throw new Error('Invalid review comment structure');
-      }
-      if (!['low', 'medium', 'high', 'critical'].includes(comment.severity)) {
-        throw new Error(`Invalid severity: ${comment.severity}`);
-      }
-    }
+    const reviewComments = result.structuredResponse;
 
     // Print the structured review to console
     console.log('\n=== PR REVIEW RESULTS ===');

@@ -70,7 +70,9 @@ async function generateCommitInformation(
       .describe('A detailed message explaining the changes made in the commit.'),
     branchName: z
       .string()
-      .describe('The name of the branch to which the commit should be applied.'),
+      .describe(
+        "The name of the branch to which the commit should be applied. MUST NOT BE 'main' or 'master'."
+      ),
   });
 
   const agent = createAgent({

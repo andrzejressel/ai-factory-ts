@@ -62,7 +62,9 @@ async function generateCommitInformation(
       .describe('A detailed message explaining the changes made in the commit.'),
     branchName: z
       .string()
-      .describe('The name of the branch to which the commit should be applied.'),
+      .describe(
+        "The name of the branch to which the commit should be applied. MUST NOT BE 'main' or 'master'."
+      ),
   });
 
   const agent = createAgent({
@@ -218,6 +220,15 @@ export async function runAgentsUpdateAgent(): Promise<void> {
       console.log('Generated branch name:', branchName);
 
       const trimmedBranchName = branchName.trim();
+
+      if (
+        trimmedBranchName.toLowerCase() === 'main' ||
+        trimmedBranchName.toLowerCase() === 'master'
+      ) {
+        throw new Error(
+          'Proposed branch name is "main" or "master". Refusing to commit directly to main or master.'
+        );
+      }
 
       const commandResponse1 = await sandbox.execute(
         `cd ${targetDir} && git checkout -b ${shQuote(trimmedBranchName)} && git add . && git commit -m ${shQuote(commitTitle)} -m ${shQuote(commitMessage)} && git push origin ${shQuote(trimmedBranchName)}`

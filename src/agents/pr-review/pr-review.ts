@@ -1,5 +1,5 @@
 import { createDeepAgent } from 'deepagents';
-import { toolStrategy } from 'langchain';
+import { createAgent, toolStrategy } from 'langchain';
 import { DockerSandboxSandbox } from '../../docker-sandbox-sandbox.ts';
 import { createSharedModel } from '../../llm.ts';
 import { Octokit } from 'octokit';
@@ -22,7 +22,14 @@ const reviewCommentsSchema = z.array(
   })
 );
 
-// System prompt for the review agent - generates structured review comments
+export interface ReviewComment {
+  file: string;
+  line: number;
+  comment: string;
+  severity: 'low' | 'medium' | 'high' | 'critical';
+}
+
+// System prompt for the review agent - performs analysis and outputs findings in natural language
 const prReviewInstructions = `You are a headless coding agent running in a sandboxed environment. You have access to a filesystem and can execute shell commands. Your task is to perform a thorough code review of the pull request changes.
 
 You will be given:
@@ -41,7 +48,17 @@ For each issue you find, provide:
 - **Comment** (detailed explanation of the issue and suggested fix)
 - **Severity** (one of: "low", "medium", "high", "critical")
 
-Output your review findings using the structured response format.`;
+Output your review findings as a detailed natural language analysis in your FINAL message. Include all findings with file paths, line numbers, comments, and severity levels.`;
+
+const extractorSystemPrompt = `You are an extraction agent. Your task is to parse the code review analysis from the previous agent and convert it into a structured JSON array of review comments.
+
+Each review comment must have:
+- file: string (relative path from repository root)
+- line: number (line number where the issue occurs, positive integer)
+- comment: string (detailed explanation of the issue and suggested fix)
+- severity: "low" | "medium" | "high" | "critical"
+
+Output ONLY the JSON array in your final message. No additional text.`;
 
 /**
  * Parses a GitHub pull request URL into its components.
@@ -76,11 +93,51 @@ async function cloneRepository(
   }
 }
 
-export interface ReviewComment {
-  file: string;
-  line: number;
-  comment: string;
-  severity: 'low' | 'medium' | 'high' | 'critical';
+/**
+ * Extracts structured review comments from the review agent's natural language output.
+ */
+async function extractStructuredReview(
+  model: ReturnType<typeof createSharedModel>,
+  reviewAnalysis: string
+): Promise<ReviewComment[]> {
+  const agent = createAgent({
+    model: model,
+    responseFormat: toolStrategy(reviewCommentsSchema),
+    systemPrompt: extractorSystemPrompt,
+  });
+
+  const tracedInvoke = await traceAgent<
+    { messages: { role: string; content: string }[] },
+    {
+      structuredResponse?: ReviewComment[] | null;
+      messages?: unknown[];
+    }
+  >('prReviewExtractor', async (args) => agent.invoke(args));
+
+  const result = await tracedInvoke({
+    messages: [
+      {
+        role: 'user',
+        content: `Here is the code review analysis from the previous agent. Extract the review comments as a structured JSON array:\n\n${reviewAnalysis}`,
+      },
+    ],
+  });
+
+  if (result.structuredResponse === undefined) {
+    console.error('Messages from extractor agent:', result.messages);
+    throw new Error(
+      'Failed to extract structured review comments. The structured response is undefined.'
+    );
+  }
+
+  if (result.structuredResponse === null) {
+    console.error('Messages from extractor agent:', result.messages);
+    throw new Error(
+      'Failed to extract structured review comments. The structured response is null.'
+    );
+  }
+
+  return result.structuredResponse;
 }
 
 /**
@@ -89,8 +146,8 @@ export interface ReviewComment {
  *  2. Queries the GitHub API for the PR's head branch and head repository.
  *  3. Clones the head repository into the sandbox.
  *  4. Checks out and pulls the PR's head branch.
- *  5. Runs a deep agent to perform the code review.
- *  6. Parses the structured review output from the agent's final message.
+ *  5. Runs a deep agent to perform the code review analysis (natural language).
+ *  6. Runs an extractor agent to convert the analysis to structured output.
  *  7. Prints the structured review to console.
  *
  * @param prUrl - GitHub pull request URL (e.g. https://github.com/owner/repo/pull/123)
@@ -187,19 +244,19 @@ export async function runPrReviewAgent(prUrl: string): Promise<ReviewComment[]> 
     // Install dependencies after pulling code
     await installDependencies(sandbox, targetDir);
 
-    // 5. Create and run the deep agent
+    // 5. Create and run the deep agent for code review analysis
     const llmWithCustomURL = createSharedModel();
 
-    const agent = createDeepAgent({
+    const reviewAgent = createDeepAgent({
       model: llmWithCustomURL,
       memory: [`${targetDir}/AGENTS.md`],
       backend: sandbox,
       systemPrompt: prReviewInstructions,
       checkpointer,
-      responseFormat: toolStrategy(reviewCommentsSchema),
+      // No responseFormat - we want natural language output
     });
 
-    console.log('Invoking agent for code review...');
+    console.log('Invoking review agent for code review analysis...');
 
     // Build the agent input with PR diff and description as context
     const agentContext = [
@@ -227,18 +284,15 @@ export async function runPrReviewAgent(prUrl: string): Promise<ReviewComment[]> 
 - Missing tests or documentation
 - Style and consistency issues
 
-Output your findings as a JSON array in your FINAL message only.`,
+Output your findings as a detailed natural language analysis in your FINAL message. Include all findings with file paths, line numbers, comments, and severity levels.`,
     ].join('\n');
 
-    const tracedInvoke = await traceAgent<
+    const tracedReviewInvoke = await traceAgent<
       { messages: { role: string; content: string }[] },
-      {
-        structuredResponse?: ReviewComment[] | null;
-        messages?: unknown[];
-      }
-    >('deepAgentPrReview', async (args) => agent.invoke(args));
+      { messages?: unknown[] }
+    >('deepAgentPrReview', async (args) => reviewAgent.invoke(args));
 
-    const result = await tracedInvoke({
+    const reviewResult = await tracedReviewInvoke({
       messages: [
         {
           role: 'user',
@@ -247,19 +301,20 @@ Output your findings as a JSON array in your FINAL message only.`,
       ],
     });
 
-    console.log('Generated review comments:', result.structuredResponse);
+    // Get the last message content from the review agent
+    const lastMessage = reviewResult.messages?.[reviewResult.messages.length - 1] as
+      { content?: string } | undefined;
+    const reviewAnalysis = lastMessage?.content ?? '';
 
-    if (result.structuredResponse === undefined) {
-      console.error('Messages from agent:', result.messages);
-      throw new Error('Failed to generate review comments. The structured response is undefined.');
+    if (!reviewAnalysis) {
+      console.error('Messages from review agent:', reviewResult.messages);
+      throw new Error('Review agent did not produce any output.');
     }
 
-    if (result.structuredResponse === null) {
-      console.error('Messages from agent:', result.messages);
-      throw new Error('Failed to generate review comments. The structured response is null.');
-    }
+    console.log('Review analysis generated. Now extracting structured comments...');
 
-    const reviewComments = result.structuredResponse;
+    // 6. Run the extractor agent to convert to structured output
+    const reviewComments = await extractStructuredReview(llmWithCustomURL, reviewAnalysis);
 
     // Print the structured review to console
     console.log('\n=== PR REVIEW RESULTS ===');

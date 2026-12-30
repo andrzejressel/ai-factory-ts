@@ -17,16 +17,31 @@ The **PR Review Agent** (`runPrReviewAgent`) performs an automated code review o
 4. **Clones the head repository** into `/home/agent/workspace/code` inside the sandbox.
 5. **Checks out the PR's head branch** at the head SHA (with fallback to plain checkout if the initial checkout/pull fails).
 6. **Installs dependencies** by running `npm ci` inside the sandbox.
-7. **Creates a deep agent** (`createDeepAgent`) with:
+7. **Creates a deep agent** (`createDeepAgent`) — the **Worker Agent** — with:
    - LLM: `nvidia/nemotron-3.5-super-vl-120b-a12b` via NVIDIA API (`NVIDIA_API_KEY` env var required).
-   - System prompt: `prReviewInstructions` — steers the agent to perform a thorough code review and output structured JSON.
+   - System prompt: `prReviewInstructions` — steers the agent to perform a thorough code review and output natural language analysis.
    - Memory: `AGENTS.md` from the target directory.
    - Backend: the Docker sandbox.
+   - **No `responseFormat`** — outputs natural language.
 8. **Fetches PR diff and description** from the GitHub API (via `getPrDiff`) to provide as context to the agent.
-9. **Invokes the agent** with the PR context (PR URL, head branch, base branch, PR description, and PR diff), streaming updates and logging each chunk. Invocation is wrapped with `traceAgent('deepAgentPrReview', ...)` for LangSmith observability.
-10. **Extracts the structured review** from the agent's final message (expected to be a JSON array of review comments).
-11. **Validates and prints** the structured review to console.
-12. **Closes the sandbox** in a `finally` block.
+9. **Invokes the worker agent** with the PR context (PR URL, head branch, base branch, PR description, and PR diff), streaming updates and logging each chunk. Invocation is wrapped with `traceAgent('deepAgentPrReview', ...)` for LangSmith observability.
+10. **Creates an extractor agent** (`createAgent`, not `createDeepAgent`) — the **Extractor Agent** — with:
+    - LLM: same shared model
+    - System prompt: `extractorSystemPrompt` — instructs extraction of structured JSON from natural language
+    - `responseFormat: toolStrategy(reviewCommentsSchema)` — Zod schema for structured output
+    - **No sandbox, no tools, no checkpointer** — lightweight extraction only
+11. **Invokes the extractor agent** with the worker agent's final message, wrapped with `traceAgent('prReviewExtractor', ...)`.
+12. **Validates and prints** the structured review to console.
+13. **Closes the sandbox** in a `finally` block.
+
+## Two-Agent Pattern (Structured Output)
+
+This agent follows the **two-agent structured output pattern** documented in the root `AGENTS.md`:
+
+- **Worker Agent (Deep Agent)**: Does the actual code review work, has access to sandbox/tools, outputs natural language analysis.
+- **Extractor Agent (Simple Agent)**: Lightweight, no tools/sandbox, converts worker's natural language to structured JSON via `toolStrategy(zodSchema)`.
+
+This separation ensures high-quality analysis from the deep agent while guaranteeing valid structured output.
 
 ## Output
 
@@ -50,10 +65,10 @@ The review is also printed to console as formatted JSON.
 
 ## Dependencies
 
-- `deepagents` — `createDeepAgent`, `BaseSandbox`
+- `deepagents` — `createDeepAgent`, `createAgent`, `BaseSandbox`
 - `@langchain/openai` — `ChatOpenAI`
 - `octokit` — GitHub API client for fetching PR details
-- `langchain` — `createAgent`, `toolStrategy`
+- `langchain` — `toolStrategy`
 - `zod` — structured output schema
 - `inquirer` — interactive CLI prompt (in `index.ts`)
 - `src/docker-sandbox-sandbox.ts` — `DockerSandboxSandbox`
@@ -67,8 +82,8 @@ The review is also printed to console as formatted JSON.
 
 ## Notes
 
-- The agent is instrumented with LangSmith via `traceAgent` for the deep agent stream.
+- The agent is instrumented with LangSmith via `traceAgent` for both the deep agent stream (`deepAgentPrReview`) and the extractor agent (`prReviewExtractor`).
 - Runs `npm ci` after cloning/pulling the repository to ensure dependencies are installed before the agent runs.
 - The entry point (`index.ts`) accepts the PR URL as a CLI argument (`process.argv[2]`) or prompts interactively via Inquirer if not provided.
-- The agent uses a two-step approach: the deep agent generates review findings in natural language with JSON in the final message, then the output is parsed and validated.
 - All new agents must be instrumented with LangSmith (see `src/observability.ts`).
+- Follows the two-agent structured output pattern (see root `AGENTS.md`).

@@ -154,6 +154,51 @@ Do not attempt to run `*.int.test.ts` files here. They will fail or hang in the 
 - `npm run format:check` — checks code formatting using Prettier (CI)
 - `npm run preparecommit` — runs tests, reformats, and compiles TypeScript. **Agents must run this before finishing work.**
 
+## Structured Output Pattern: Two-Agent Approach
+
+When an agent needs to produce structured output (JSON), **always use a two-agent approach**:
+
+1. **Worker Agent** (deep agent) — Does the actual work and outputs natural language analysis/findings. No `responseFormat` / structured output schema.
+2. **Extractor Agent** (simple `createAgent`, not `createDeepAgent`) — Takes the worker agent's output and converts it to structured JSON using `toolStrategy(zodSchema)`.
+
+This pattern is used in:
+
+- `src/git.ts` — `generatePrTitleAndDescription()` (extractor) called after PR creation
+- `src/agents/pr-review/pr-review.ts` — Review agent outputs analysis, then extractor agent structures it
+
+**Why:**
+
+- Deep agents with `responseFormat` can struggle with complex schemas or lose reasoning quality
+- Separation of concerns: worker focuses on analysis, extractor focuses on formatting
+- Extractor is lightweight (no sandbox, no tools, no checkpointer needed)
+- Easier to debug and iterate on each part independently
+
+**Implementation:**
+
+```typescript
+// 1. Worker agent (deep agent) - natural language output
+const workerAgent = createDeepAgent({
+  model: llm,
+  // ... tools, sandbox, checkpointer
+  systemPrompt: workerInstructions,
+  // NO responseFormat
+});
+
+const workerResult = await workerAgent.invoke({ messages: [...] });
+const workerOutput = workerResult.messages[workerResult.messages.length - 1].content;
+
+// 2. Extractor agent (simple agent) - structured output
+const extractorAgent = createAgent({
+  model: llm,
+  responseFormat: toolStrategy(zodSchema),
+  systemPrompt: extractorInstructions,
+});
+
+const { structuredResponse } = await extractorAgent.invoke({
+  messages: [{ role: 'user', content: workerOutput }],
+});
+```
+
 ## Observability (LangSmith)
 
 This project uses [LangSmith](https://docs.langchain.com/langsmith/observability) for observability.

@@ -22,7 +22,7 @@ The **Research Agent** is a general-purpose headless coding agent that runs insi
 6. **Invokes the agent** with the user-provided message, streaming updates and logging each chunk. Invocation is wrapped with `traceAgent('deepAgentResearch', ...)` for LangSmith observability.
 7. **Formats the code** by running `npm run format` inside the sandbox.
 8. **Computes the git diff** (stages all changes via `git add -A`, then `git diff --cached`).
-9. **Generates commit information** (commit title, message, branch name) using a structured LLM agent (`createAgent` with `toolStrategy` + zod schema), wrapped with `traceAgent('generateCommitInformation', ...)`. Refuses to commit directly to `main`.
+9. **Generates commit information** (commit title, message, branch name) using the centralized `generateCommitInformationWithBranch` utility from `src/utils/generate-commit-info.ts`, which uses a structured LLM agent (`createAgent` with `toolStrategy` + zod schema), wrapped with `traceAgent('generateCommitInformation', ...)`. Refuses to commit directly to `main` or `master` — this validation is now part of the utility's contract; callers do not need to check.
 10. **Commits and pushes** the changes to a new branch on the remote.
 11. **Creates a pull request** on GitHub (`andrzejressel/ai-factory-ts`) whose body includes the original user prompt and the generated commit message.
 12. **Closes the sandbox** in a `finally` block.

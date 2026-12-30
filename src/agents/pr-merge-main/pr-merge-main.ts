@@ -3,10 +3,7 @@ import { DockerSandboxSandbox } from '../../docker-sandbox-sandbox.ts';
 import { createSharedModel } from '../../llm.ts';
 import { Octokit } from 'octokit';
 
-import * as z from 'zod';
-import { createAgent, toolStrategy } from 'langchain';
 import { uuidv7 } from 'uuidv7';
-import type { BaseLanguageModel } from '@langchain/core/language_models/base';
 import { shQuote, formatCode, installDependencies } from '../../utils.ts';
 import { updatePrDescription, getPrDiff } from '../../git.ts';
 import { traceAgent } from '../../observability.ts';
@@ -51,77 +48,6 @@ async function cloneRepository(
       `Failed to clone repository. Exit code: ${commandResponse.exitCode}. Output: ${commandResponse.output}`
     );
   }
-}
-
-/**
- * Generates a commit title, message, and branch name based on a git diff using an LLM.
- * The original prompt (merge context) is appended to the commit message so it is preserved
- * in the commit description.
- */
-async function generateCommitInformation(
-  model: BaseLanguageModel,
-  gitDiff: string,
-  originalPrompt: string
-): Promise<{ commitTitle: string; commitMessage: string; branchName: string }> {
-  const zodSchema = z.object({
-    commitTitle: z.string().describe('A concise and descriptive title for the commit.'),
-    commitMessage: z
-      .string()
-      .describe('A detailed message explaining the changes made in the commit.'),
-    branchName: z
-      .string()
-      .describe(
-        "The name of the branch to which the commit should be applied. MUST NOT BE 'main' or 'master'."
-      ),
-  });
-
-  const agent = createAgent({
-    model: model,
-    responseFormat: toolStrategy(zodSchema),
-    systemPrompt: `You are a headless coding agent. Your task is to generate a commit title and message based on the provided git diff. Please ensure that the commit title is concise and descriptive, and the commit message provides sufficient detail about the changes made.`,
-  });
-
-  const tracedInvoke = await traceAgent<
-    { messages: { role: string; content: string }[] },
-    {
-      structuredResponse?: {
-        commitTitle: string;
-        commitMessage: string;
-        branchName: string;
-      } | null;
-      messages?: unknown[];
-    }
-  >('generateCommitInformation', async (args) => agent.invoke(args));
-
-  const result = await tracedInvoke({
-    messages: [
-      {
-        role: 'user',
-        content: `Here is the git diff:\n\n${gitDiff}\n\nPlease provide a commit title, message, and branch name.`,
-      },
-    ],
-  });
-
-  console.log('Generated commit information:', result.structuredResponse);
-
-  if (result.structuredResponse === undefined) {
-    console.error('Messages from agent:', result.messages);
-    throw new Error('Failed to generate commit information. The structured response is undefined.');
-  }
-
-  if (result.structuredResponse === null) {
-    console.error('Messages from agent:', result.messages);
-    throw new Error('Failed to generate commit information. The structured response is null.');
-  }
-
-  // Append the original prompt (merge context) to the commit message so it is preserved in the commit description.
-  const commitMessageWithPrompt = `${result.structuredResponse.commitMessage}\n\n## Original Prompt\n\n${originalPrompt}`;
-
-  return {
-    commitTitle: result.structuredResponse.commitTitle,
-    commitMessage: commitMessageWithPrompt,
-    branchName: result.structuredResponse.branchName,
-  };
 }
 
 /**

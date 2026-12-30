@@ -3,15 +3,13 @@ import { DockerSandboxSandbox } from '../../docker-sandbox-sandbox.ts';
 import { createSharedModel } from '../../llm.ts';
 import { Octokit } from 'octokit';
 
-import * as z from 'zod';
-import { createAgent, toolStrategy } from 'langchain';
 import { uuidv7 } from 'uuidv7';
-import type { BaseLanguageModel } from '@langchain/core/language_models/base';
 import { shQuote, formatCode, installDependencies } from '../../utils.ts';
 import { getGitDiff, createPullRequest } from '../../git.ts';
 import { traceAgent } from '../../observability.ts';
 import { getSandboxKit, getSandboxNetworkUrls } from '../../config.ts';
 import { createPostgresCheckpointer } from '../../langgraph-postgres-checkpointer.ts';
+import { generateCommitInformationWithBranch } from '../../utils/generate-commit-info.ts';
 
 // System prompt for the agents-update agent
 export const researchInstructions = `You are a headless coding agent running in sandboxed environment. You have access to a filesystem and can execute shell commands. Your task is to perform research and gather information as requested by the user. You should use the filesystem to store any relevant data you find, and you can execute shell commands to interact with the system. Please ensure that you follow best practices for security and efficiency while performing your tasks. The code is stored in /home/agent/workspace/code directory`;
@@ -49,64 +47,6 @@ async function cloneRepository(
       `Failed to clone repository. Exit code: ${commandResponse.exitCode}. Output: ${commandResponse.output}`
     );
   }
-}
-
-async function generateCommitInformation(
-  model: BaseLanguageModel,
-  gitDiff: string
-): Promise<{ commitTitle: string; commitMessage: string; branchName: string }> {
-  const zodSchema = z.object({
-    commitTitle: z.string().describe('A concise and descriptive title for the commit.'),
-    commitMessage: z
-      .string()
-      .describe('A detailed message explaining the changes made in the commit.'),
-    branchName: z
-      .string()
-      .describe(
-        "The name of the branch to which the commit should be applied. MUST NOT BE 'main' or 'master'."
-      ),
-  });
-
-  const agent = createAgent({
-    model: model,
-    responseFormat: toolStrategy(zodSchema),
-    systemPrompt: `You are a headless coding agent. Your task is to generate a commit title and message based on the provided git diff. Please ensure that the commit title is concise and descriptive, and the commit message provides sufficient detail about the changes made.`,
-  });
-
-  const tracedInvoke = await traceAgent<
-    { messages: { role: string; content: string }[] },
-    {
-      structuredResponse?: {
-        commitTitle: string;
-        commitMessage: string;
-        branchName: string;
-      } | null;
-      messages?: unknown[];
-    }
-  >('generateCommitInformation', async (args) => agent.invoke(args));
-
-  const result = await tracedInvoke({
-    messages: [
-      {
-        role: 'user',
-        content: `Here is the git diff:\n\n${gitDiff}\n\nPlease provide a commit title, message, and branch name.`,
-      },
-    ],
-  });
-
-  console.log('Generated commit information:', result.structuredResponse);
-
-  if (result.structuredResponse === undefined) {
-    console.error('Messages from agent:', result.messages);
-    throw new Error('Failed to generate commit information. The structured response is undefined.');
-  }
-
-  if (result.structuredResponse === null) {
-    console.error('Messages from agent:', result.messages);
-    throw new Error('Failed to generate commit information. The structured response is null.');
-  }
-
-  return result.structuredResponse;
 }
 
 /**
@@ -211,7 +151,7 @@ export async function runAgentsUpdateAgent(): Promise<void> {
         return;
       }
 
-      const { commitTitle, commitMessage, branchName } = await generateCommitInformation(
+      const { commitTitle, commitMessage, branchName } = await generateCommitInformationWithBranch(
         llmWithCustomURL,
         gitDiff
       );
@@ -219,19 +159,8 @@ export async function runAgentsUpdateAgent(): Promise<void> {
       console.log('Generated commit message:', commitMessage);
       console.log('Generated branch name:', branchName);
 
-      const trimmedBranchName = branchName.trim();
-
-      if (
-        trimmedBranchName.toLowerCase() === 'main' ||
-        trimmedBranchName.toLowerCase() === 'master'
-      ) {
-        throw new Error(
-          'Proposed branch name is "main" or "master". Refusing to commit directly to main or master.'
-        );
-      }
-
       const commandResponse1 = await sandbox.execute(
-        `cd ${targetDir} && git checkout -b ${shQuote(trimmedBranchName)} && git add . && git commit -m ${shQuote(commitTitle)} -m ${shQuote(commitMessage)} && git push origin ${shQuote(trimmedBranchName)}`
+        `cd ${targetDir} && git checkout -b ${shQuote(branchName)} && git add . && git commit -m ${shQuote(commitTitle)} -m ${shQuote(commitMessage)} && git push origin ${shQuote(branchName)}`
       );
       if (commandResponse1.exitCode !== 0) {
         console.error(`Failed to commit changes. Exit code: ${commandResponse1.exitCode}`);
@@ -244,7 +173,7 @@ export async function runAgentsUpdateAgent(): Promise<void> {
         octokit,
         'andrzejressel',
         'ai-factory-ts',
-        trimmedBranchName,
+        branchName,
         'main',
         commitTitle,
         commitMessage

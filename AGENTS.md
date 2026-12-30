@@ -179,7 +179,7 @@ const traced = await traceAgent('myAgentName', async (args) => agent.invoke(args
 await traced(args);
 ```
 
-See `src/agents/research/index.ts` for examples of instrumenting both `createAgent` (via `generateCommitInformation`) and `createDeepAgent` streams.
+See `src/agents/research/index.ts` for examples of instrumenting both `createAgent` (via the centralized `generateCommitInformationWithBranch`/`generateCommitInformationForExistingBranch` utilities from `src/utils/generate-commit-info.ts`) and `createDeepAgent` streams.
 
 ## State Persistence (PostgreSQL Checkpointers)
 

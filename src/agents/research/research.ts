@@ -46,7 +46,9 @@ async function generateCommitInformation(
       .describe('A detailed message explaining the changes made in the commit.'),
     branchName: z
       .string()
-      .describe('The name of the branch to which the commit should be applied.'),
+      .describe(
+        "The name of the branch to which the commit should be applied. MUST NOT BE 'main' or 'master'."
+      ),
   });
 
   const agent = createAgent({
@@ -188,8 +190,13 @@ export async function runResearchAgent(userMessage: string): Promise<void> {
     const trimmedBranchName = branchName.trim();
     console.log('Generated branch name:', trimmedBranchName);
 
-    if (trimmedBranchName.toLowerCase() === 'main') {
-      throw new Error('Proposed branch name is "main". Refusing to commit directly to main.');
+    if (
+      trimmedBranchName.toLowerCase() === 'main' ||
+      trimmedBranchName.toLowerCase() === 'master'
+    ) {
+      throw new Error(
+        'Proposed branch name is "main" or "master". Refusing to commit directly to main or master.'
+      );
     }
 
     const commandResponse1 = await sandbox.execute(

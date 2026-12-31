@@ -24,6 +24,8 @@ This is a TypeScript project (`ai-factory-ts`) that provides a Docker-based sand
 | `src/agents/pr-fix-failed-actions/pr-fix-failed-actions.ts` | `runPrFixFailedActions()` — takes a PR URL, fetches failed GitHub Actions logs, runs agent to fix failures                           |
 | `src/agents/pr-review/index.ts`                             | PR review CLI entry point — prompts for a PR URL, runs `runPrReviewAgent` to perform code review                                     |
 | `src/agents/pr-review/pr-review.ts`                         | `runPrReviewAgent()` — takes a PR URL, analyzes the PR changes, outputs structured review comments                                   |
+| `src/agents/issue-refiner/index.ts`                         | Issue refiner CLI entry point — prompts for (or accepts CLI args of) an issue URL, runs `runIssueRefinerAgent`                       |
+| `src/agents/issue-refiner/issue-refiner.ts`                 | `runIssueRefinerAgent()` — takes an issue URL, analyzes the issue, adds refinement questions to the issue body                       |
 | `src/docker-sandbox-sandbox.ts`                             | `DockerSandboxSandbox` class extending `BaseSandbox` — runs commands via the `sbx` CLI                                               |
 | `src/utils.ts`                                              | Small helpers: chunk sizes, shell quoting, `formatCode()`, `installDependencies()`                                                   |
 | `src/git.ts`                                                | Git helpers: `getGitDiff()` (stages all changes, returns staged diff), `getPrDiff()`, `createPullRequest()`, `updatePrDescription()` |
@@ -99,14 +101,15 @@ All tables are owned by the `langgraph` database user.
 
 The `.run/` directory contains JetBrains IDE run configurations that let you launch agents directly from the IDE:
 
-| Configuration           | Agent                                                                  |
-| ----------------------- | ---------------------------------------------------------------------- |
-| `Main`                  | Research agent — creates a Docker sandbox, runs an agent on user input |
-| `PR Main`               | PR agent — prompts for (or accepts CLI args of) a PR URL and command   |
-| `PR Merge main`         | PR merge-main agent — merges main into a PR's head branch              |
-| `PR Fix failed actions` | PR fix-failed-actions agent — fixes failed CI checks on a PR branch    |
-| `PR Review`             | PR review agent — performs automated code review on a PR               |
-| `AGENTS.md update`      | AGENTS.md update agent — reviews codebase and updates AGENTS.md files  |
+| Configuration           | Agent                                                                      |
+| ----------------------- | -------------------------------------------------------------------------- |
+| `Main`                  | Research agent — creates a Docker sandbox, runs an agent on user input     |
+| `PR Main`               | PR agent — prompts for (or accepts CLI args of) a PR URL and command       |
+| `PR Merge main`         | PR merge-main agent — merges main into a PR's head branch                  |
+| `PR Fix failed actions` | PR fix-failed-actions agent — fixes failed CI checks on a PR branch        |
+| `PR Review`             | PR review agent — performs automated code review on a PR                   |
+| `Issue Refiner`         | Issue refiner agent — analyzes GitHub issues and adds refinement questions |
+| `AGENTS.md update`      | AGENTS.md update agent — reviews codebase and updates AGENTS.md files      |
 
 All configurations use `--env-file=$ProjectFileDir$/.env` and run TypeScript compilation before execution.
 
@@ -122,6 +125,7 @@ Each agent lives in its own subdirectory under `src/agents/` with a dedicated `A
 | `src/agents/pr-merge-main/`         | PR merge-main agent — merges main into a PR's head branch, resolves conflicts via agent, pushes. See [`src/agents/pr-merge-main/AGENTS.md`](src/agents/pr-merge-main/AGENTS.md).                          |
 | `src/agents/pr-fix-failed-actions/` | PR fix-failed-actions agent — analyzes failed GitHub Actions logs and fixes the code, commits and pushes. See [`src/agents/pr-fix-failed-actions/AGENTS.md`](src/agents/pr-fix-failed-actions/AGENTS.md). |
 | `src/agents/pr-review/`             | PR review agent — performs automated code review on a PR, outputs structured review comments. See [`src/agents/pr-review/AGENTS.md`](src/agents/pr-review/AGENTS.md).                                     |
+| `src/agents/issue-refiner/`         | Issue refiner agent — analyzes GitHub issues and adds refinement questions to the issue body. See [`src/agents/issue-refiner/AGENTS.md`](src/agents/issue-refiner/AGENTS.md).                             |
 | `src/agents/web-server/`            | Simple Express web server (`src/agents/web-server/index.ts`). No dedicated AGENTS.md file.                                                                                                                |
 
 ## Running Tests

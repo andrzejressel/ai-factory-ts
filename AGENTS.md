@@ -169,6 +169,7 @@ This pattern is used in:
 
 - `src/git.ts` — `generatePrTitleAndDescription()` (extractor) called after PR creation
 - `src/agents/pr-review/pr-review.ts` — Review agent outputs analysis, then extractor agent structures it
+- `src/agents/issue-refiner/issue-refiner.ts` — Refiner agent analyzes issue, extractor agent structures questions
 
 **Why:**
 
@@ -202,6 +203,17 @@ const { structuredResponse } = await extractorAgent.invoke({
   messages: [{ role: 'user', content: workerOutput }],
 });
 ```
+
+### Alternative: Direct Markdown Output (Issue Refiner Preference)
+
+For the Issue Refiner agent specifically, the user has noted that the structured Q&A extraction may be unnecessary overhead. Since the final output is markdown added to a GitHub issue, and the parsing of answered questions already works on markdown patterns (`**Q#:**`, `*Context:*`, `> **Answer:**`), the deep agent could output the formatted markdown directly. This would eliminate:
+
+- The extractor agent + Zod schema
+- An extra LLM call
+- Potential extraction errors/hallucinations
+- The intermediate JSON representation
+
+This is a valid simplification for cases where the structured data is only used to generate markdown and then parsed back from markdown.
 
 ## Observability (LangSmith)
 

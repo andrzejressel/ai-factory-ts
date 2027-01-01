@@ -1,4 +1,4 @@
-import express, { type Response } from 'express';
+import express, { type Request, type Response } from 'express';
 import { runResearchAgent } from '../research/research.ts';
 import { runAgentsUpdateAgent } from '../agents-update/agents-update.ts';
 import { runPrAgent } from '../pr-agent/pr-agent.ts';
@@ -6,6 +6,15 @@ import { runPrMergeMain } from '../pr-merge-main/pr-merge-main.ts';
 import { runPrFixFailedActions } from '../pr-fix-failed-actions/pr-fix-failed-actions.ts';
 import { runPrReviewAgent } from '../pr-review/pr-review.ts';
 import { runIssueRefinerAgent } from '../issue-refiner/issue-refiner.ts';
+import { escapeHtml, patchElementsEvent } from './html.ts';
+import {
+  createOpenPrsPoller,
+  getPrDropdown,
+  OPEN_PRS_REFRESH_INTERVAL_MS,
+  readDatastarSignals,
+  renderPrOptionsEvents,
+  renderPrSelect,
+} from './open-prs.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 
@@ -13,24 +22,18 @@ const app = express();
 
 app.use(express.json());
 
+/** Open pull requests of the agents' repository, refreshed every minute. */
+const openPrs = createOpenPrsPoller();
+
 // `html` must be a single line
 function sendFragment(res: Response, selector: string, html: string): void {
   res.type('text/event-stream');
-  res.send(
-    'event: datastar-patch-elements\n' +
-      `data: selector ${selector}\n` +
-      'data: mode inner\n' +
-      `data: elements ${html}\n\n`
-  );
+  res.send(patchElementsEvent(selector, html));
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/[\r\n]+/g, ' ');
+function sendEvents(res: Response, events: string): void {
+  res.type('text/event-stream');
+  res.send(events);
 }
 
 /**
@@ -153,7 +156,16 @@ app.post('/issue-refiner', (req, res) => {
   );
 });
 
-app.get('/', (_req, res) => {
+app.get('/open-prs', async (req: Request, res: Response) => {
+  const signals = readDatastarSignals(req.query);
+  // The poller keeps the list fresh, so this is normally a cache read.
+  const pullRequests = await openPrs.getPullRequests();
+  sendEvents(res, renderPrOptionsEvents(pullRequests, signals));
+});
+
+app.get('/', async (_req, res) => {
+  const pullRequests = await openPrs.getPullRequests();
+
   res.type('text/html').send(`
 <!DOCTYPE html>
 <html lang="en">
@@ -163,7 +175,7 @@ app.get('/', (_req, res) => {
   <title>Datastar Demo</title>
   <script type="module" src="https://cdn.jsdelivr.net/gh/starfederation/datastar@v1.0.5/bundles/datastar.js"></script>
 </head>
-<body>
+<body data-on-interval__duration.${OPEN_PRS_REFRESH_INTERVAL_MS / 1000}s.leading="@get('/open-prs')">
   <h1>Datastar Demo</h1>
 
   <h2>Research agent</h2>
@@ -182,7 +194,7 @@ app.get('/', (_req, res) => {
 
   <h2>PR agent</h2>
   <form data-on:submit="@post('/pr-agent')">
-    <input type="text" data-signals:pr-agent-url="''" data-bind:pr-agent-url size="60" placeholder="https://github.com/owner/repo/pull/123" />
+    ${renderPrSelect(getPrDropdown('prAgentUrl'), pullRequests)}
     <br />
     <textarea data-signals:pr-agent-command="''" data-bind:pr-agent-command rows="6" cols="60" placeholder="What should the PR agent do?"></textarea>
     <br />
@@ -192,7 +204,7 @@ app.get('/', (_req, res) => {
 
   <h2>PR merge-main agent</h2>
   <form data-on:submit="@post('/pr-merge-main')">
-    <input type="text" data-signals:pr-merge-main-url="''" data-bind:pr-merge-main-url size="60" placeholder="https://github.com/owner/repo/pull/123" />
+    ${renderPrSelect(getPrDropdown('prMergeMainUrl'), pullRequests)}
     <br />
     <button type="submit">Send</button>
   </form>
@@ -200,7 +212,7 @@ app.get('/', (_req, res) => {
 
   <h2>PR fix-failed-actions agent</h2>
   <form data-on:submit="@post('/pr-fix-failed-actions')">
-    <input type="text" data-signals:pr-fix-failed-actions-url="''" data-bind:pr-fix-failed-actions-url size="60" placeholder="https://github.com/owner/repo/pull/123" />
+    ${renderPrSelect(getPrDropdown('prFixFailedActionsUrl'), pullRequests)}
     <br />
     <button type="submit">Send</button>
   </form>
@@ -208,7 +220,7 @@ app.get('/', (_req, res) => {
 
   <h2>PR review agent</h2>
   <form data-on:submit="@post('/pr-review')">
-    <input type="text" data-signals:pr-review-url="''" data-bind:pr-review-url size="60" placeholder="https://github.com/owner/repo/pull/123" />
+    ${renderPrSelect(getPrDropdown('prReviewUrl'), pullRequests)}
     <br />
     <button type="submit">Send</button>
   </form>
@@ -225,6 +237,9 @@ app.get('/', (_req, res) => {
 </html>
   `);
 });
+
+// Start the minute-by-minute refresh of the open pull request dropdowns.
+openPrs.start();
 
 const server = app.listen(PORT, () => {
   console.log(`Server running at http://localhost:${PORT}/`);

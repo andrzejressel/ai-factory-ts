@@ -11,14 +11,12 @@ export interface GitSandbox {
 }
 
 /**
- * Returns the git diff for the working directory.
+ * Stages all changes (`git add -A`) and returns the staged diff.
  *
- * Stages all changes (including new/untracked files) with `git add -A` first,
- * because a plain `git diff` only shows changes to already-tracked files and
- * would omit entirely new files. After staging, `git diff --cached` shows the
- * full set of changes to be committed.
+ * Returns an empty string when there are no changes at all — callers that
+ * require a non-empty diff should use `getGitDiff` instead.
  */
-export async function getGitDiff(
+export async function getGitDiffOrEmpty(
   sandbox: GitSandbox,
   workDir: string = '/home/agent/workspace/code'
 ): Promise<string> {
@@ -38,11 +36,30 @@ export async function getGitDiff(
     );
   }
 
-  if (!diffResult.output.trim()) {
+  return diffResult.output;
+}
+
+/**
+ * Returns the git diff for the working directory.
+ *
+ * Stages all changes (including new/untracked files) with `git add -A` first,
+ * because a plain `git diff` only shows changes to already-tracked files and
+ * would omit entirely new files. After staging, `git diff --cached` shows the
+ * full set of changes to be committed.
+ *
+ * Throws when the diff is empty (there is nothing to commit).
+ */
+export async function getGitDiff(
+  sandbox: GitSandbox,
+  workDir: string = '/home/agent/workspace/code'
+): Promise<string> {
+  const diff = await getGitDiffOrEmpty(sandbox, workDir);
+
+  if (!diff.trim()) {
     throw new Error('Git diff is empty. No changes to commit.');
   }
 
-  return diffResult.output;
+  return diff;
 }
 
 /**

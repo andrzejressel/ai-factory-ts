@@ -5,7 +5,7 @@ import { Octokit } from 'octokit';
 
 import { uuidv7 } from 'uuidv7';
 import { shQuote, formatCode, installDependencies } from '../../utils.ts';
-import { getGitDiff, createPullRequest } from '../../git.ts';
+import { getGitDiffOrEmpty, createPullRequest } from '../../git.ts';
 import { traceAgent } from '../../observability.ts';
 import { getSandboxKit, getSandboxNetworkUrls } from '../../config.ts';
 import { createPostgresCheckpointer } from '../../langgraph-postgres-checkpointer.ts';
@@ -143,7 +143,7 @@ export async function runAgentsUpdateAgent(): Promise<void> {
 
       await formatCode(sandbox, targetDir);
 
-      const gitDiff = await getGitDiff(sandbox);
+      const gitDiff = await getGitDiffOrEmpty(sandbox);
       console.log('Git diff after agent modifications:\n', gitDiff);
 
       if (!gitDiff.trim()) {

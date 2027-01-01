@@ -22,6 +22,7 @@
     "express": "^5.3.0",
     "inquirer": "^16.0.0",
     "langchain": "^1.6.13",
+    "node-pg-migrate": "^9.0.1",
     "octokit": "^5.0.0",
     "pg": "^8.23.1",
     "uuidv7": "^1.2.1",

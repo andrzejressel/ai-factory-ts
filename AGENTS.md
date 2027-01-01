@@ -45,13 +45,10 @@ This is a TypeScript project (`ai-factory-ts`) that provides a Docker-based sand
 | `docker-compose.yml`                                        | Docker Compose file for PostgreSQL used with LangGraph checkpointers                                                                 |
 | `src/langgraph-postgres-checkpointer.ts`                    | Helper to create PostgreSQL-backed LangGraph `PostgresSaver` checkpointers                                                           |
 | `src/database/pool.ts`                                      | pg connection pool helpers: `createDatabasePool()`, `getSharedDatabasePool()`, `getPostgresConnectionString()`                       |
-| `src/database/migrations/migration.ts`                      | `Migration` interface (`id`, `owner`, `description`, `sql`)                                                                          |
-| `src/database/migrations/0001-create-agent-runs.ts`         | Migration `0001-create-agent-runs` — creates the `agent_runs` table (owner: `andrzejressel`)                                         |
-| `src/database/migrations/index.ts`                          | Ordered list of all migrations (`migrations`)                                                                                        |
-| `src/database/migrations/runner.ts`                         | `runMigrations()`, `getAppliedMigrations()` — applies pending migrations, tracked in `schema_migrations`                             |
+| `src/database/migrations/0001-create-agent-runs.sql`        | SQL migration that creates the `agent_runs` table                                                                                    |
 | `src/database/agent-run-repository.ts`                      | `AgentRunRepository` — data access abstraction over the `agent_runs` table                                                           |
 | `src/database/index.ts`                                     | Barrel file re-exporting the whole database layer                                                                                    |
-| `src/database/migrate.ts`                                   | CLI entry point that applies all pending migrations                                                                                  |
+| `src/database/migrate.ts`                                   | CLI entry point that applies all pending migrations via node-pg-migrate                                                              |
 | `.run/Main.run.xml`                                         | JetBrains run configuration for the research agent (runs `src/agents/research/index.ts`)                                             |
 | `.run/PR Main.run.xml`                                      | JetBrains run configuration for the PR agent (runs `src/agents/pr-agent/index.ts`)                                                   |
 | `.run/PR Merge main.run.xml`                                | JetBrains run configuration for the PR merge-main agent (runs `src/agents/pr-merge-main/index.ts`)                                   |
@@ -113,12 +110,11 @@ All tables are owned by the `langgraph` database user.
 
 In addition to the LangGraph checkpointer tables, the project has its own small database layer for application data:
 
-- **Migrations** are plain SQL strings in TypeScript modules under `src/database/migrations/` (kept in TS so `tsc` compiles them — no separate `.sql` copy step). Each `Migration` has an `id`, an `owner` (who is responsible for it), a `description`, and `sql`.
-- `migrations` in `src/database/migrations/index.ts` is the ordered list of migrations. **Append new migrations to the end; never reorder or edit an already applied one.**
-- `runMigrations(pool, migrations?)` in `src/database/migrations/runner.ts` applies pending migrations, tracking them in the `schema_migrations` table (`id`, `owner`, `description`, `applied_at`). Each migration runs in its own transaction, and a `pg_advisory_lock` is held so concurrent runs are safe. `getAppliedMigrations(pool)` lists what has been applied.
+- **Migrations** use [node-pg-migrate](https://github.com/node-pg-migrate/node-pg-migrate). Migration files are plain `.sql` files under `src/database/migrations/`, named with a numeric prefix (e.g. `0001-create-agent-runs.sql`). Add new migrations by creating new numbered SQL files.
 - `src/database/pool.ts` provides `createDatabasePool()` (new `Pool`), `getSharedDatabasePool()` (lazy process-wide pool), `closeSharedDatabasePool()`, and `getPostgresConnectionString()` (reads `POSTGRES_CONNECTION_STRING`, defaulting to the docker-compose connection string).
 - `src/database/agent-run-repository.ts` holds `AgentRunRepository`, the data access abstraction over the `agent_runs` table (`create`, `findById`, `findByAgent`, `findByThreadId`, `findAll`, `update`, `updateStatus`, `delete`). Ids are UUIDv7 via the `uuidv7` package.
 - `src/database/index.ts` re-exports everything from the layer.
+- `src/database/migrate.ts` is the CLI entry point that applies pending migrations via node-pg-migrate.
 
 Apply migrations with the CLI entry point (`src/database/migrate.ts`):
 
@@ -130,7 +126,7 @@ or from the IDE via the `Database migrations` run configuration.
 
 ### `agent_runs` table
 
-Created by migration `0001-create-agent-runs` (owner: `andrzejressel`):
+Created by migration `0001-create-agent-runs`:
 
 | Column       | Type          | Notes                                                              |
 | ------------ | ------------- | ------------------------------------------------------------------ |

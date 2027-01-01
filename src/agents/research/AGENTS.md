@@ -16,7 +16,7 @@ The **Research Agent** is a general-purpose headless coding agent that runs insi
 4. **Installs dependencies** by running `npm ci` inside the sandbox.
 5. **Creates a deep agent** (`createDeepAgent` from `deepagents`) with:
    - LLM: `deepseek/deepseek-v4.1-flash` via CommandCode API (`COMMANDCODE_API_KEY` env var required).
-   - System prompt: `researchInstructions` — steers the agent to act as a headless coding agent performing research and gathering information, and to delegate `node_modules` exploration to the `code-researcher` subagent.
+   - System prompt: `researchInstructions` — steers the agent to act as a headless coding agent performing research and gathering information, to delegate `node_modules` exploration to the `code-researcher` subagent, and to **leave its changes uncommitted in the working tree** (see "Commit generation depends on the working-tree diff" below).
    - Memory: `AGENTS.md` from the target directory.
    - Backend: the Docker sandbox.
    - Subagents: `createCodeResearcherSubagent(sandbox)` — a read-only `code-researcher` subagent (see below).
@@ -58,6 +58,15 @@ The **Research Agent** is a general-purpose headless coding agent that runs insi
 
 - The agent is instrumented with LangSmith via `traceAgent` for the deep agent stream, the commit-information generation, and the no-changes summariser (`researchNoChangesSummarizer`).
 - An empty git diff is not an error: the workflow prints a structured report of the agent's findings, what went wrong, the data needed from the user and a follow-up prompt, then returns without creating a branch or PR.
+
+## Commit generation depends on the working-tree diff
+
+After the agent finishes, the harness runs `npm run format`, then stages everything with `git add -A` and takes `git diff --cached` (`getGitDiffOrEmpty`). **That diff is the only input to commit generation** — `generateCommitInformationWithBranch` derives the commit title, commit message and branch name from it, and `createPullRequest` derives the PR title/description from the pushed branch diff. If the diff is empty there is nothing to generate, so no branch, commit or PR is produced and the run ends with the no-changes report (the flow fails to produce any output).
+
+Consequences for the agent's instructions (`researchInstructions`):
+
+- The agent must **not** run `git commit`, `git stash`, `git checkout`, `git reset` or anything else that commits, hides or discards its work — the harness commits, so the changes must stay as uncommitted working-tree modifications / untracked files.
+- **Revert tasks are the classic trap:** a naive `git revert <sha>` creates its own commit and leaves the working tree clean, so the diff is empty and the flow fails. The prompt therefore tells the agent to keep the revert uncommitted: `git revert --no-commit <sha>` (repeatable), `git show <sha> | git apply --reverse`, `git apply -R`, or a manual edit — and to confirm with `git status` / `git diff` before finishing. If the requested revert would be a no-op (no diff at all), the agent should say so in its final message instead.
 - Runs `npm ci` after cloning to ensure dependencies are installed before the agent runs.
 - Integration tests (`*.int.test.ts`) are not relevant to this agent; they are host-only.
 

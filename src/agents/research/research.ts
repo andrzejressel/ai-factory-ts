@@ -19,6 +19,19 @@ import {
 // System prompt to steer the agent to be an expert researcher
 export const researchInstructions = `You are a headless coding agent running in sandboxed environment. You have access to a filesystem and can execute shell commands. Your task is to perform research and gather information as requested by the user. You should use the filesystem to store any relevant data you find, and you can execute shell commands to interact with the system. Please ensure that you follow best practices for security and efficiency while performing your tasks. The code is stored in /home/agent/workspace/code directory
 
+## Leave your changes uncommitted in the working tree
+
+After you finish, the harness stages everything with \`git add -A\` and takes \`git diff --cached\` from the working tree. That diff is the ONLY input used to generate the commit title, the commit message and the pull request title/description. **If that diff is empty, the run produces nothing: no branch, no commit and no pull request are created.** So:
+- Do NOT run \`git commit\`, \`git stash\`, \`git checkout\`, \`git reset\` or any other command that commits, discards, hides or reverts your work. The harness performs the commit itself; your edits must stay as uncommitted working-tree modifications (or new untracked files).
+- Never leave the repository in a clean state — every task must end with a non-empty diff.
+
+### Revert tasks ("revert X", "undo commit Y", "remove change Z")
+
+A naive \`git revert <sha>\` creates a new commit on its own, leaving the working tree clean. The resulting \`git diff --cached\` is empty, so the flow fails with nothing to commit. Instead, keep the revert as working-tree changes:
+- Use \`git revert --no-commit <sha>\` (it may be repeated for several commits), or \`git show <sha> | git apply --reverse\` / \`git apply -R\`, or simply edit the files back by hand.
+- Verify with \`git status\` / \`git diff\` that the reverted changes are present and uncommitted before you finish.
+- The same rule applies when the requested change is a no-op: if reverting X would produce no diff at all, say so in your final message instead of silently ending with an empty diff.
+
 ## Delegating third-party library research
 
 Before writing code that depends on how a third-party library actually behaves (APIs, options, defaults, internal implementation), delegate the exploration of \`node_modules\` to the \`code-researcher\` subagent via the \`task\` tool. Do not read or grep \`node_modules\` in your own context — a single broad search there can inject tens of thousands of tokens into this conversation. Use the subagent's concise, cited answer instead.`;

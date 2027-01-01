@@ -126,4 +126,15 @@ describe('code-researcher subagent', () => {
     expect(researchInstructions).toContain('node_modules');
     expect(researchInstructions).toContain('`task` tool');
   });
+
+  it('warns that the commit is generated from the working-tree diff', () => {
+    // The harness generates the commit message from `git diff --cached`; an
+    // empty diff means the flow produces no commit/PR.
+    expect(researchInstructions).toContain('git diff --cached');
+    expect(researchInstructions).toContain('git add -A');
+    expect(researchInstructions).toContain('empty');
+    // Revert tasks: a plain `git revert` commits and leaves an empty diff.
+    expect(researchInstructions).toContain('git revert --no-commit');
+    expect(researchInstructions).toContain('git apply --reverse');
+  });
 });

@@ -71,13 +71,27 @@ async function generateCoreCommitInfo(
 }
 
 /**
+ * Appends the original user prompt to a commit message under a dedicated
+ * "## Original Prompt" section so the request that triggered the commit is
+ * preserved in the commit description (traceability).
+ */
+export function appendOriginalPrompt(commitMessage: string, originalPrompt: string): string {
+  return `${commitMessage}\n\n## Original Prompt\n\n${originalPrompt}`;
+}
+
+/**
  * Generates commit information including a branch name.
  * Validates that the branch name is NOT "main" or "master" - throws if it is.
  * This check is part of the function's contract; callers do not need to validate.
+ *
+ * When `originalPrompt` is provided, it is appended to the commit message under
+ * an "## Original Prompt" section so the commit (e.g. the first commit created
+ * by the research agent) records the request that produced it.
  */
 export async function generateCommitInformationWithBranch(
   model: BaseLanguageModel,
-  gitDiff: string
+  gitDiff: string,
+  originalPrompt?: string
 ): Promise<CommitInfoWithBranch> {
   const zodSchema = z.object({
     commitTitle: z.string().describe('A concise and descriptive title for the commit.'),
@@ -142,7 +156,10 @@ export async function generateCommitInformationWithBranch(
 
   return {
     commitTitle: result.structuredResponse.commitTitle,
-    commitMessage: result.structuredResponse.commitMessage,
+    commitMessage:
+      originalPrompt === undefined
+        ? result.structuredResponse.commitMessage
+        : appendOriginalPrompt(result.structuredResponse.commitMessage, originalPrompt),
     branchName: trimmedBranchName,
   };
 }
@@ -159,10 +176,8 @@ export async function generateCommitInformationForExistingBranch(
   const core = await generateCoreCommitInfo(model, gitDiff);
 
   // Append the original prompt to the commit message so it is preserved in the commit description.
-  const commitMessageWithPrompt = `${core.commitMessage}\n\n## Original Prompt\n\n${originalPrompt}`;
-
   return {
     commitTitle: core.commitTitle,
-    commitMessage: commitMessageWithPrompt,
+    commitMessage: appendOriginalPrompt(core.commitMessage, originalPrompt),
   };
 }

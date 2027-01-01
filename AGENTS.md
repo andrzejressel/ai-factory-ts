@@ -22,6 +22,10 @@ This is a TypeScript project (`ai-factory-ts`) that provides a Docker-based sand
 | `src/agents/pr-merge-main/pr-merge-main.ts`                 | `runPrMergeMain()` — takes a PR URL, merges main into the PR's head branch, resolves conflicts via agent, pushes                     |
 | `src/agents/pr-fix-failed-actions/index.ts`                 | PR fix-failed-actions CLI entry point — prompts for a PR URL, runs `runPrFixFailedActions` to fix failed CI checks                   |
 | `src/agents/pr-fix-failed-actions/pr-fix-failed-actions.ts` | `runPrFixFailedActions()` — takes a PR URL, fetches failed GitHub Actions logs, runs agent to fix failures                           |
+| `src/agents/pr-review/index.ts`                             | PR review CLI entry point — prompts for a PR URL, runs `runPrReviewAgent` to perform code review                                     |
+| `src/agents/pr-review/pr-review.ts`                         | `runPrReviewAgent()` — takes a PR URL, analyzes the PR changes, outputs structured review comments                                   |
+| `src/agents/issue-refiner/index.ts`                         | Issue refiner CLI entry point — prompts for (or accepts CLI args of) an issue URL, runs `runIssueRefinerAgent`                       |
+| `src/agents/issue-refiner/issue-refiner.ts`                 | `runIssueRefinerAgent()` — takes an issue URL, analyzes the issue, adds refinement questions to the issue body                       |
 | `src/docker-sandbox-sandbox.ts`                             | `DockerSandboxSandbox` class extending `BaseSandbox` — runs commands via the `sbx` CLI                                               |
 | `src/utils.ts`                                              | Small helpers: chunk sizes, shell quoting, `formatCode()`, `installDependencies()`                                                   |
 | `src/git.ts`                                                | Git helpers: `getGitDiff()` (stages all changes, returns staged diff), `getPrDiff()`, `createPullRequest()`, `updatePrDescription()` |
@@ -97,13 +101,15 @@ All tables are owned by the `langgraph` database user.
 
 The `.run/` directory contains JetBrains IDE run configurations that let you launch agents directly from the IDE:
 
-| Configuration           | Agent                                                                  |
-| ----------------------- | ---------------------------------------------------------------------- |
-| `Main`                  | Research agent — creates a Docker sandbox, runs an agent on user input |
-| `PR Main`               | PR agent — prompts for (or accepts CLI args of) a PR URL and command   |
-| `PR Merge main`         | PR merge-main agent — merges main into a PR's head branch              |
-| `PR Fix failed actions` | PR fix-failed-actions agent — fixes failed CI checks on a PR branch    |
-| `AGENTS.md update`      | AGENTS.md update agent — reviews codebase and updates AGENTS.md files  |
+| Configuration           | Agent                                                                      |
+| ----------------------- | -------------------------------------------------------------------------- |
+| `Main`                  | Research agent — creates a Docker sandbox, runs an agent on user input     |
+| `PR Main`               | PR agent — prompts for (or accepts CLI args of) a PR URL and command       |
+| `PR Merge main`         | PR merge-main agent — merges main into a PR's head branch                  |
+| `PR Fix failed actions` | PR fix-failed-actions agent — fixes failed CI checks on a PR branch        |
+| `PR Review`             | PR review agent — performs automated code review on a PR                   |
+| `Issue Refiner`         | Issue refiner agent — analyzes GitHub issues and adds refinement questions |
+| `AGENTS.md update`      | AGENTS.md update agent — reviews codebase and updates AGENTS.md files      |
 
 All configurations use `--env-file=$ProjectFileDir$/.env` and run TypeScript compilation before execution.
 
@@ -118,6 +124,8 @@ Each agent lives in its own subdirectory under `src/agents/` with a dedicated `A
 | `src/agents/pr-agent/`              | PR agent — executes a user-provided command on a PR's head branch, commits and pushes back. See [`src/agents/pr-agent/AGENTS.md`](src/agents/pr-agent/AGENTS.md).                                         |
 | `src/agents/pr-merge-main/`         | PR merge-main agent — merges main into a PR's head branch, resolves conflicts via agent, pushes. See [`src/agents/pr-merge-main/AGENTS.md`](src/agents/pr-merge-main/AGENTS.md).                          |
 | `src/agents/pr-fix-failed-actions/` | PR fix-failed-actions agent — analyzes failed GitHub Actions logs and fixes the code, commits and pushes. See [`src/agents/pr-fix-failed-actions/AGENTS.md`](src/agents/pr-fix-failed-actions/AGENTS.md). |
+| `src/agents/pr-review/`             | PR review agent — performs automated code review on a PR, outputs structured review comments. See [`src/agents/pr-review/AGENTS.md`](src/agents/pr-review/AGENTS.md).                                     |
+| `src/agents/issue-refiner/`         | Issue refiner agent — analyzes GitHub issues and adds refinement questions to the issue body. See [`src/agents/issue-refiner/AGENTS.md`](src/agents/issue-refiner/AGENTS.md).                             |
 | `src/agents/web-server/`            | Simple Express web server (`src/agents/web-server/index.ts`). No dedicated AGENTS.md file.                                                                                                                |
 
 ## Running Tests
@@ -149,6 +157,51 @@ Do not attempt to run `*.int.test.ts` files here. They will fail or hang in the 
 - `npm run format` — formats code using Prettier
 - `npm run format:check` — checks code formatting using Prettier (CI)
 - `npm run preparecommit` — runs tests, reformats, and compiles TypeScript. **Agents must run this before finishing work.**
+
+## Structured Output Pattern: Two-Agent Approach
+
+When an agent needs to produce structured output (JSON), **always use a two-agent approach**:
+
+1. **Worker Agent** (deep agent) — Does the actual work and outputs natural language analysis/findings. No `responseFormat` / structured output schema.
+2. **Extractor Agent** (simple `createAgent`, not `createDeepAgent`) — Takes the worker agent's output and converts it to structured JSON using `toolStrategy(zodSchema)`.
+
+This pattern is used in:
+
+- `src/git.ts` — `generatePrTitleAndDescription()` (extractor) called after PR creation
+- `src/agents/pr-review/pr-review.ts` — Review agent outputs analysis, then extractor agent structures it
+
+**Why:**
+
+- Deep agents with `responseFormat` can struggle with complex schemas or lose reasoning quality
+- Separation of concerns: worker focuses on analysis, extractor focuses on formatting
+- Extractor is lightweight (no sandbox, no tools, no checkpointer needed)
+- Easier to debug and iterate on each part independently
+
+**Implementation:**
+
+```typescript
+// 1. Worker agent (deep agent) - natural language output
+const workerAgent = createDeepAgent({
+  model: llm,
+  // ... tools, sandbox, checkpointer
+  systemPrompt: workerInstructions,
+  // NO responseFormat
+});
+
+const workerResult = await workerAgent.invoke({ messages: [...] });
+const workerOutput = workerResult.messages[workerResult.messages.length - 1].content;
+
+// 2. Extractor agent (simple agent) - structured output
+const extractorAgent = createAgent({
+  model: llm,
+  responseFormat: toolStrategy(zodSchema),
+  systemPrompt: extractorInstructions,
+});
+
+const { structuredResponse } = await extractorAgent.invoke({
+  messages: [{ role: 'user', content: workerOutput }],
+});
+```
 
 ## Observability (LangSmith)
 
@@ -204,4 +257,4 @@ See `src/langgraph-postgres-checkpointer.ts` for full details on the checkpointe
 - All agents require `NVIDIA_API_KEY` environment variable (for the shared ChatOpenAI model via `src/llm.ts`) and `GITHUB_TOKEN` (for GitHub API access via Octokit in `src/github.ts`).
 - `src/git.test.ts` is a unit test that `npm test` will pick up and run; the only integration test file (`src/docker-sandbox-sandbox.int.test.ts`) is excluded by `vitest.config.ts`.
 - LangSmith observability is implemented in `src/observability.ts`. The `traceable` function comes from `langsmith/traceable` (the `langsmith` package is a transitive dependency of `@langchain/core`). New agents must be wrapped with `traceAgent`. Set `LANGCHAIN_API_KEY` (or `LANGSMITH_API_KEY`) and `LANGCHAIN_TRACING_V2=true` environment variables directly to enable tracing.
-- All agent entry points (`src/agents/research/index.ts`, `src/agents/agents-update/index.ts`, `src/agents/pr-agent/index.ts`, `src/agents/pr-merge-main/index.ts`, `src/agents/pr-fix-failed-actions/index.ts`) run `npm ci` (via the shared `installDependencies` helper in `src/utils.ts`) after cloning/pulling the repository to ensure dependencies are installed before the agent runs.
+- All agent entry points (`src/agents/research/index.ts`, `src/agents/agents-update/index.ts`, `src/agents/pr-agent/index.ts`, `src/agents/pr-merge-main/index.ts`, `src/agents/pr-fix-failed-actions/index.ts`, `src/agents/pr-review/index.ts`) run `npm ci` (via the shared `installDependencies` helper in `src/utils.ts`) after cloning/pulling the repository to ensure dependencies are installed before the agent runs.

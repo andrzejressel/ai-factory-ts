@@ -120,3 +120,46 @@ export async function listOpenPullRequests(
     draft: pull.draft ?? false,
   }));
 }
+
+/**
+ * An issue opened against a GitHub repository.
+ */
+export interface OpenIssue {
+  /** Issue number, e.g. `123`. */
+  number: number;
+  /** Issue title. */
+  title: string;
+  /** Issue URL, e.g. `https://github.com/owner/repo/issues/123`. */
+  url: string;
+}
+
+/**
+ * Lists the open issues of a GitHub repository via the GitHub REST API.
+ *
+ * Pull requests are returned by the issues endpoint as well, so they are filtered
+ * out to leave only real issues.
+ *
+ * Requires a GITHUB_TOKEN environment variable for authentication.
+ *
+ * @param owner - Repository owner (user or org).
+ * @param repo - Repository name.
+ * @returns Open issues, newest first.
+ */
+export async function listOpenIssues(owner: string, repo: string): Promise<OpenIssue[]> {
+  const octokit = getOctokit();
+
+  const response = await octokit.rest.issues.listForRepo({
+    owner,
+    repo,
+    state: 'open',
+    per_page: 100,
+  });
+
+  return response.data
+    .filter((issue) => !issue.pull_request)
+    .map((issue) => ({
+      number: issue.number,
+      title: issue.title,
+      url: issue.html_url,
+    }));
+}

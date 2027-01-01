@@ -16,6 +16,12 @@ import {
   renderPrOptionsEvents,
   renderPrSelect,
 } from './open-prs.ts';
+import {
+  createOpenIssuesPoller,
+  getIssueDropdown,
+  renderIssueOptionsEvents,
+  renderIssueSelect,
+} from './open-issues.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 
@@ -25,6 +31,9 @@ app.use(express.json());
 
 /** Open pull requests of the agents' repository, refreshed every minute. */
 const openPrs = createOpenPrsPoller();
+
+/** Open issues of the agents' repository, refreshed every minute. */
+const openIssues = createOpenIssuesPoller();
 
 // `html` must be a single line
 function sendFragment(res: Response, selector: string, html: string): void {
@@ -164,8 +173,16 @@ app.get('/open-prs', async (req: Request, res: Response) => {
   sendEvents(res, renderPrOptionsEvents(pullRequests, signals));
 });
 
+app.get('/open-issues', async (req: Request, res: Response) => {
+  const signals = readDatastarSignals(req.query);
+  // The poller keeps the list fresh, so this is normally a cache read.
+  const issues = await openIssues.getItems();
+  sendEvents(res, renderIssueOptionsEvents(issues, signals));
+});
+
 app.get('/', async (_req, res) => {
   const pullRequests = await openPrs.getPullRequests();
+  const issues = await openIssues.getItems();
 
   res.type('text/html').send(`
 <!DOCTYPE html>
@@ -176,7 +193,7 @@ app.get('/', async (_req, res) => {
   <title>Datastar Demo</title>
   <script type="module" src="https://cdn.jsdelivr.net/gh/starfederation/datastar@v1.0.5/bundles/datastar.js"></script>
 </head>
-<body data-on-interval__duration.${OPEN_PRS_REFRESH_INTERVAL_MS / 1000}s.leading="@get('/open-prs')">
+<body data-on-interval__duration.${OPEN_PRS_REFRESH_INTERVAL_MS / 1000}s.leading="@get('/open-prs'); @get('/open-issues')">
   <h1>Datastar Demo</h1>
 
   <h2>Research agent</h2>
@@ -229,7 +246,7 @@ app.get('/', async (_req, res) => {
 
   <h2>Issue refiner agent</h2>
   <form data-on:submit="@post('/issue-refiner')">
-    <input type="text" data-signals:issue-refiner-url="''" data-bind:issue-refiner-url size="60" placeholder="https://github.com/owner/repo/issues/123" />
+    ${renderIssueSelect(getIssueDropdown('issueRefinerUrl'), issues)}
     <br />
     <button type="submit">Send</button>
   </form>
@@ -241,7 +258,7 @@ app.get('/', async (_req, res) => {
 
 /**
  * Starts the server: applies pending database migrations first, then begins
- * polling the open pull requests and starts listening for HTTP requests.
+ * polling the open pull requests and issues and starts listening for HTTP requests.
  *
  * Migrations are applied on every start (they are idempotent) so the database
  * schema is always up to date before any agent runs.
@@ -250,8 +267,9 @@ async function start(): Promise<void> {
   console.log('=== Database migrations ===');
   await runMigrations();
 
-  // Start the minute-by-minute refresh of the open pull request dropdowns.
+  // Start the minute-by-minute refresh of the open pull request and issue dropdowns.
   openPrs.start();
+  openIssues.start();
 
   const server = app.listen(PORT, () => {
     console.log(`Server running at http://localhost:${PORT}/`);

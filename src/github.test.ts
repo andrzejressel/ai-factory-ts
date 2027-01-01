@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Octokit } from 'octokit';
-import { getFileFromRepo, listOpenPullRequests } from './github.ts';
+import { getFileFromRepo, listOpenIssues, listOpenPullRequests } from './github.ts';
 
 const mockGetContent = vi.fn();
 const mockListPulls = vi.fn();
+const mockListIssues = vi.fn();
 
 vi.mock('octokit', () => {
   const MockOctokit = vi.fn(function MockOctokit(this: any) {
@@ -13,6 +14,9 @@ vi.mock('octokit', () => {
       },
       pulls: {
         list: mockListPulls,
+      },
+      issues: {
+        listForRepo: mockListIssues,
       },
     };
   });
@@ -158,6 +162,61 @@ describe('listOpenPullRequests', () => {
     delete process.env['GITHUB_TOKEN'];
 
     await expect(listOpenPullRequests('owner', 'repo')).rejects.toThrow(
+      /GITHUB_TOKEN environment variable is not set/
+    );
+
+    if (originalToken !== undefined) {
+      process.env['GITHUB_TOKEN'] = originalToken;
+    }
+  });
+});
+
+describe('listOpenIssues', () => {
+  it('lists the open issues of a repository, skipping pull requests', async () => {
+    mockListIssues.mockResolvedValueOnce({
+      data: [
+        {
+          number: 7,
+          title: 'Refine me',
+          html_url: 'https://github.com/owner/repo/issues/7',
+        },
+        {
+          number: 8,
+          title: 'Actually a pull request',
+          html_url: 'https://github.com/owner/repo/pull/8',
+          pull_request: { url: 'https://api.github.com/repos/owner/repo/pulls/8' },
+        },
+      ],
+    } as any);
+
+    const result = await listOpenIssues('owner', 'repo');
+
+    expect(mockListIssues).toHaveBeenCalledWith({
+      owner: 'owner',
+      repo: 'repo',
+      state: 'open',
+      per_page: 100,
+    });
+    expect(result).toEqual([
+      {
+        number: 7,
+        title: 'Refine me',
+        url: 'https://github.com/owner/repo/issues/7',
+      },
+    ]);
+  });
+
+  it('returns an empty list when the repository has no open issues', async () => {
+    mockListIssues.mockResolvedValueOnce({ data: [] } as any);
+
+    await expect(listOpenIssues('owner', 'repo')).resolves.toEqual([]);
+  });
+
+  it('throws when GITHUB_TOKEN is not set', async () => {
+    const originalToken = process.env['GITHUB_TOKEN'];
+    delete process.env['GITHUB_TOKEN'];
+
+    await expect(listOpenIssues('owner', 'repo')).rejects.toThrow(
       /GITHUB_TOKEN environment variable is not set/
     );
 

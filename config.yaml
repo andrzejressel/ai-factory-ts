@@ -6,5 +6,4 @@ sandbox:
   # See: https://docs.docker.com/ai-governance/local/try-it-out/
   networkUrls:
     - 'docs.langchain.com:443'
-    - 'api.commandcode.ai:443'
     - 'data-star.dev:443'

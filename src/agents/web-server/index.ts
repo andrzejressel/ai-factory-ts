@@ -7,15 +7,6 @@ const app = express();
 
 app.use(express.json());
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/[\r\n]+/g, ' ');
-}
-
 // `html` must be a single line
 function sendFragment(res: Response, selector: string, html: string): void {
   res.type('text/event-stream');
@@ -26,11 +17,6 @@ function sendFragment(res: Response, selector: string, html: string): void {
       `data: elements ${html}\n\n`
   );
 }
-
-app.post('/greet', (req, res) => {
-  const name = String(req.body?.name || 'World');
-  sendFragment(res, '#greeting', `<h2>Hello, ${escapeHtml(name)}!</h2>`);
-});
 
 app.post('/research', (req, res) => {
   const prompt = String(req.body?.prompt || '').trim();
@@ -69,13 +55,6 @@ app.get('/', (_req, res) => {
 </head>
 <body>
   <h1>Datastar Demo</h1>
-  <div id="greeting">
-    <h2>Hello, World!</h2>
-  </div>
-  <form data-on:submit="@post('/greet')">
-    <input type="text" data-signals:name="'World'" data-bind:name placeholder="Your name" />
-    <button type="submit">Greet</button>
-  </form>
   <h2>Research agent</h2>
   <form data-on:submit="@post('/research')">
     <textarea data-signals:prompt="''" data-bind:prompt rows="6" cols="60" placeholder="What should the research agent do?"></textarea>

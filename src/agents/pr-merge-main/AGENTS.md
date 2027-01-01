@@ -26,7 +26,7 @@ The **PR Merge Main Agent** (`runPrMergeMain`) merges the base branch (usually `
      - System prompt: `conflictResolutionInstructions` — steers the agent to resolve git merge conflicts by editing files to keep correct changes and staging resolved files with `git add`.
      - Memory: `AGENTS.md` from the target directory.
      - Backend: the Docker sandbox.
-   - **Invokes the agent** with a prompt to resolve all merge conflicts in the repository, including PR context (PR URL, head branch, base branch, PR description, and PR diff), streaming updates and logging each chunk. Invocation is wrapped with `traceAgent('deepAgentResearch', ...)` for LangSmith observability.
+   - **Invokes the agent** with a prompt to resolve all merge conflicts in the repository, including PR context (PR URL, head branch, base branch, PR description, and PR diff), streaming updates and logging each chunk. Invocation is wrapped with `traceAgent('deepAgentPrMergeMain', ...)` for LangSmith observability.
    - Stages resolved files (`git add -A`).
    - Commits the merge resolution with message `"Merge branch '${baseBranch}' into ${headBranch}"`.
 9. **If no conflicts**, logs that the merge completed successfully.

@@ -195,7 +195,7 @@ export async function runPrAgent(prUrl: string, command: string): Promise<void> 
     const tracedStream = await traceAgent<
       { messages: { role: string; content: string }[] },
       unknown
-    >('deepAgentResearch', async (args) => {
+    >('deepAgentPrAgent', async (args) => {
       const chunks: unknown[] = [];
       for await (const chunk of await agent.stream(args, {
         streamMode: 'updates',

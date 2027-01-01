@@ -5,7 +5,12 @@ import { traceable } from 'langsmith/traceable';
  * is recorded as a trace. All new agents in this project must be instrumented
  * with this helper (see AGENTS.md).
  *
- * @param name - A human-readable name for the trace (e.g. "generateCommitInformation").
+ * Trace names must be unique per agent/step so traces can be told apart in
+ * LangSmith. Use the agent name, e.g. "deepAgentPrAgent",
+ * "deepAgentPrMergeMain", "prReviewExtractor",
+ * "generateCommitInformationWithBranch".
+ *
+ * @param name - A human-readable name for the trace (e.g. "deepAgentPrAgent").
  * @param fn   - The async function to trace (the agent invocation logic).
  * @returns The traced version of `fn`.
  */

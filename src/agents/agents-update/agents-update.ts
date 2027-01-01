@@ -120,7 +120,7 @@ export async function runAgentsUpdateAgent(): Promise<void> {
       const tracedStream = await traceAgent<
         { messages: { role: string; content: string }[] },
         unknown
-      >('deepAgentResearch', async (args) => {
+      >('deepAgentAgentsUpdate', async (args) => {
         const chunks: unknown[] = [];
         for await (const chunk of await agent.stream(args, {
           streamMode: 'updates',

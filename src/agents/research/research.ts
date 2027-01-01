@@ -123,7 +123,8 @@ export async function runResearchAgent(userMessage: string): Promise<void> {
 
     const { commitTitle, commitMessage, branchName } = await generateCommitInformationWithBranch(
       llmWithCustomURL,
-      gitDiff
+      gitDiff,
+      userMessage
     );
     console.log('Generated commit title:', commitTitle);
     console.log('Generated commit message:', commitMessage);

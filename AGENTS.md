@@ -101,15 +101,16 @@ All tables are owned by the `langgraph` database user.
 
 The `.run/` directory contains JetBrains IDE run configurations that let you launch agents directly from the IDE:
 
-| Configuration           | Agent                                                                      |
-| ----------------------- | -------------------------------------------------------------------------- |
-| `Main`                  | Research agent — creates a Docker sandbox, runs an agent on user input     |
-| `PR Main`               | PR agent — prompts for (or accepts CLI args of) a PR URL and command       |
-| `PR Merge main`         | PR merge-main agent — merges main into a PR's head branch                  |
-| `PR Fix failed actions` | PR fix-failed-actions agent — fixes failed CI checks on a PR branch        |
-| `PR Review`             | PR review agent — performs automated code review on a PR                   |
-| `Issue Refiner`         | Issue refiner agent — analyzes GitHub issues and adds refinement questions |
-| `AGENTS.md update`      | AGENTS.md update agent — reviews codebase and updates AGENTS.md files      |
+| Configuration           | Agent                                                                                 |
+| ----------------------- | ------------------------------------------------------------------------------------- |
+| `Main`                  | Research agent — creates a Docker sandbox, runs an agent on user input                |
+| `PR Main`               | PR agent — prompts for (or accepts CLI args of) a PR URL and command                  |
+| `PR Merge main`         | PR merge-main agent — merges main into a PR's head branch                             |
+| `PR Fix failed actions` | PR fix-failed-actions agent — fixes failed CI checks on a PR branch                   |
+| `PR Review`             | PR review agent — performs automated code review on a PR                              |
+| `Issue Refiner`         | Issue refiner agent — analyzes GitHub issues and adds refinement questions            |
+| `AGENTS.md update`      | AGENTS.md update agent — reviews codebase and updates AGENTS.md files                 |
+| `Web server`            | Web server — Express app with a textarea + "Send" button that runs the research agent |
 
 All configurations use `--env-file=$ProjectFileDir$/.env` and run TypeScript compilation before execution.
 
@@ -126,7 +127,7 @@ Each agent lives in its own subdirectory under `src/agents/` with a dedicated `A
 | `src/agents/pr-fix-failed-actions/` | PR fix-failed-actions agent — analyzes failed GitHub Actions logs and fixes the code, commits and pushes. See [`src/agents/pr-fix-failed-actions/AGENTS.md`](src/agents/pr-fix-failed-actions/AGENTS.md). |
 | `src/agents/pr-review/`             | PR review agent — performs automated code review on a PR, outputs structured review comments. See [`src/agents/pr-review/AGENTS.md`](src/agents/pr-review/AGENTS.md).                                     |
 | `src/agents/issue-refiner/`         | Issue refiner agent — analyzes GitHub issues and adds refinement questions to the issue body. See [`src/agents/issue-refiner/AGENTS.md`](src/agents/issue-refiner/AGENTS.md).                             |
-| `src/agents/web-server/`            | Simple Express web server (`src/agents/web-server/index.ts`). No dedicated AGENTS.md file.                                                                                                                |
+| `src/agents/web-server/`            | Simple Express web server (`src/agents/web-server/index.ts`) — Datastar demo page plus a textarea + "Send" button that triggers `runResearchAgent()` in the background. No dedicated AGENTS.md file.      |
 
 ## Running Tests
 

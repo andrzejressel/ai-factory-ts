@@ -1,4 +1,5 @@
-import express from 'express';
+import express, { type Response } from 'express';
+import { runResearchAgent } from '../research/research.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 
@@ -6,11 +7,40 @@ const app = express();
 
 app.use(express.text({ type: '*/*' }));
 
+function sendFragment(res: Response, selector: string, html: string): void {
+  res.type('text/event-stream');
+  res.send(`data: ${JSON.stringify({ fragments: [{ selector, html }] })}\n\n`);
+  res.end();
+}
+
 app.post('/greet', (req, res) => {
   const name = (req.body as string) || 'World';
-  res.type('text/event-stream');
-  res.send(`data: {"fragments":[{"selector":"#greeting","html":"<h2>Hello, ${name}!</h2>"}]}\n\n`);
-  res.end();
+  sendFragment(res, '#greeting', `<h2>Hello, ${name}!</h2>`);
+});
+
+app.post('/research', (req, res) => {
+  const prompt = ((req.body as string) || '').trim();
+
+  if (!prompt) {
+    sendFragment(res, '#research-status', '<p>Please enter a prompt first.</p>');
+    return;
+  }
+
+  sendFragment(
+    res,
+    '#research-status',
+    '<p>Research agent started. Progress is logged on the server console.</p>'
+  );
+
+  // The research agent takes a long time to finish, so it runs in the background.
+  // Its output is not streamed back to the browser yet.
+  runResearchAgent(prompt)
+    .then(() => {
+      console.log('Research agent finished successfully.');
+    })
+    .catch((error) => {
+      console.error('Research agent failed:', error);
+    });
 });
 
 app.get('/', (_req, res) => {
@@ -32,6 +62,13 @@ app.get('/', (_req, res) => {
     <input type="text" data-signals="name:'World'" placeholder="Your name" />
     <button type="button" data-on-click="@post('/greet', { body: $name })">Greet</button>
   </form>
+  <h2>Research agent</h2>
+  <form data-signals="prompt:''">
+    <textarea data-bind="prompt" rows="6" cols="60" placeholder="What should the research agent do?"></textarea>
+    <br />
+    <button type="button" data-on-click="@post('/research', { body: $prompt })">Send</button>
+  </form>
+  <div id="research-status"></div>
 </body>
 </html>
   `);

@@ -16,11 +16,12 @@ The PR-related forms show a **dropdown of the repository's open pull requests**,
 ## What it does
 
 1. **Starts an Express app** (`express.json()` middleware) listening on `PORT` (`process.env.PORT`, default `3000`). Logs `Server running at http://localhost:<PORT>/`.
-2. **Registers error handling** on the HTTP server — on error, logs it and exits with code `1`.
-3. **Polls the open pull requests** — `createOpenPrsPoller()` (from `open-prs.ts`) fetches `listOpenPullRequests('andrzejressel', 'ai-factory-ts')` at server start and then every `OPEN_PRS_REFRESH_INTERVAL_MS` (60 s, `timer.unref()` so it never keeps the process alive). Concurrent refreshes share one in-flight request; a failed refresh logs the error and **keeps the previously fetched list** (it never empties the dropdowns).
-4. **`GET /`** — serves a single HTML page that loads the Datastar script from CDN and contains one form per agent (see the table below), each with its own status container (`#<agent>-status`) that receives the SSE status fragment. The PR forms contain a `<select>` whose options are rendered server-side from the cached open PR list (`renderPrSelect()`). The `<body>` carries `data-on-interval__duration.60s.leading="@get('/open-prs')"`, so the browser re-requests the options every minute.
-5. **`GET /open-prs`** — returns one `datastar-patch-elements` event per PR dropdown (`selector #<select-id>`, `mode inner`), replacing the `<option>` list with the current open PRs. It reads the page signals Datastar sends in the `datastar` query parameter (`readDatastarSignals()`) so each dropdown keeps its **current selection** (`selected` attribute on the matching option) and is not reset by a refresh.
-6. **One `POST` route per agent** — reads the form values from the JSON body, validates that required values are present (replying with a Datastar fragment telling the user what is missing), otherwise replies with an "agent started" fragment and calls the agent's `run*` function **in the background** (not awaited), logging success/failure to the server console.
+2. **Runs the PostgreSQL migrations before anything else** — `start()` awaits `runMigrations()` (from `src/database/run-migrations.ts`) so every pending SQL migration in `src/database/migrations/` is applied on server startup. Migrations are idempotent, so a restart with an up-to-date database just logs `Database is already up to date.`. If the database is unreachable the server logs `Fatal error: …` and exits with code `1` instead of serving a broken UI.
+3. **Registers error handling** on the HTTP server — on error, logs it and exits with code `1`.
+4. **Polls the open pull requests** — `createOpenPrsPoller()` (from `open-prs.ts`) fetches `listOpenPullRequests('andrzejressel', 'ai-factory-ts')` at server start and then every `OPEN_PRS_REFRESH_INTERVAL_MS` (60 s, `timer.unref()` so it never keeps the process alive). Concurrent refreshes share one in-flight request; a failed refresh logs the error and **keeps the previously fetched list** (it never empties the dropdowns).
+5. **`GET /`** — serves a single HTML page that loads the Datastar script from CDN and contains one form per agent (see the table below), each with its own status container (`#<agent>-status`) that receives the SSE status fragment. The PR forms contain a `<select>` whose options are rendered server-side from the cached open PR list (`renderPrSelect()`). The `<body>` carries `data-on-interval__duration.60s.leading="@get('/open-prs')"`, so the browser re-requests the options every minute.
+6. **`GET /open-prs`** — returns one `datastar-patch-elements` event per PR dropdown (`selector #<select-id>`, `mode inner`), replacing the `<option>` list with the current open PRs. It reads the page signals Datastar sends in the `datastar` query parameter (`readDatastarSignals()`) so each dropdown keeps its **current selection** (`selected` attribute on the matching option) and is not reset by a refresh.
+7. **One `POST` route per agent** — reads the form values from the JSON body, validates that required values are present (replying with a Datastar fragment telling the user what is missing), otherwise replies with an "agent started" fragment and calls the agent's `run*` function **in the background** (not awaited), logging success/failure to the server console.
 
 ## Agent inputs
 
@@ -62,10 +63,12 @@ Note: signal keys written with hyphens in HTML (`data-signals:pr-agent-url`) bec
 - **Does not modify repository files.** It only serves HTTP responses.
 - Indirectly triggers agents (which clone the repo into a Docker sandbox, modify it, commit and open/update PRs or issues) when a form is submitted.
 - Read-only GitHub access: `GET /open-prs` and the page itself list open pull requests via the GitHub REST API (`pulls.list`).
+- **Applies database migrations on startup** — `runMigrations()` writes to the PostgreSQL `schema_migrations` table and creates/alters the tables described by `src/database/migrations/*.sql` (currently `agent_runs`).
 
 ## Dependencies
 
 - `express` — HTTP server and routing
+- `../../database/run-migrations.ts` — `runMigrations()`, applied on startup (uses `node-pg-migrate`)
 - `../../github.ts` — `listOpenPullRequests(owner, repo)` (GitHub REST API, needs `GITHUB_TOKEN`)
 - `../research/research.ts` — `runResearchAgent`
 - `../agents-update/agents-update.ts` — `runAgentsUpdateAgent`

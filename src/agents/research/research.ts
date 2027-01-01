@@ -5,11 +5,16 @@ import { Octokit } from 'octokit';
 
 import { uuidv7 } from 'uuidv7';
 import { shQuote, formatCode, installDependencies } from '../../utils.ts';
-import { getGitDiff, createPullRequest } from '../../git.ts';
+import { getGitDiffOrEmpty, createPullRequest } from '../../git.ts';
 import { traceAgent } from '../../observability.ts';
 import { getSandboxKit, getSandboxNetworkUrls } from '../../config.ts';
 import { createPostgresCheckpointer } from '../../langgraph-postgres-checkpointer.ts';
 import { generateCommitInformationWithBranch } from '../../utils/generate-commit-info.ts';
+import {
+  extractAiMessageTextFromChunk,
+  formatNoChangesReport,
+  summariseNoChanges,
+} from '../../utils/no-changes-report.ts';
 
 // System prompt to steer the agent to be an expert researcher
 export const researchInstructions = `You are a headless coding agent running in sandboxed environment. You have access to a filesystem and can execute shell commands. Your task is to perform research and gather information as requested by the user. You should use the filesystem to store any relevant data you find, and you can execute shell commands to interact with the system. Please ensure that you follow best practices for security and efficiency while performing your tasks. The code is stored in /home/agent/workspace/code directory`;
@@ -90,6 +95,8 @@ export async function runResearchAgent(userMessage: string): Promise<void> {
 
     console.log('Invoking agent with user-provided message...');
 
+    const finalMessage: { text: string | null } = { text: null };
+
     const tracedStream = await traceAgent<
       { messages: { role: string; content: string }[] },
       unknown
@@ -101,6 +108,10 @@ export async function runResearchAgent(userMessage: string): Promise<void> {
       })) {
         chunks.push(chunk);
         console.log('Received chunk:', chunk);
+        // Keep the last AI text seen so we can still report the agent's
+        // findings when it made no repository changes.
+        const text = extractAiMessageTextFromChunk(chunk);
+        if (text) finalMessage.text = text;
       }
       return chunks;
     });
@@ -118,8 +129,22 @@ export async function runResearchAgent(userMessage: string): Promise<void> {
 
     await formatCode(sandbox, targetDir);
 
-    const gitDiff = await getGitDiff(sandbox);
+    const gitDiff = await getGitDiffOrEmpty(sandbox);
     console.log('Git diff after agent modifications:\n', gitDiff);
+
+    if (!gitDiff.trim()) {
+      // The agent answered the request without touching the repository (typical
+      // for research questions). Nothing to commit — instead summarise what it
+      // found, what went wrong, and which data the user still needs to supply.
+      console.log('No repository changes to commit. Summarising the agent findings...');
+      const report = await summariseNoChanges(
+        llmWithCustomURL,
+        userMessage,
+        finalMessage.text ?? ''
+      );
+      console.log(formatNoChangesReport(report));
+      return;
+    }
 
     const { commitTitle, commitMessage, branchName } = await generateCommitInformationWithBranch(
       llmWithCustomURL,

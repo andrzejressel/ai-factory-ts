@@ -6,6 +6,7 @@ import { runPrMergeMain } from '../pr-merge-main/pr-merge-main.ts';
 import { runPrFixFailedActions } from '../pr-fix-failed-actions/pr-fix-failed-actions.ts';
 import { runPrReviewAgent } from '../pr-review/pr-review.ts';
 import { runIssueRefinerAgent } from '../issue-refiner/issue-refiner.ts';
+import { runMigrations } from '../../database/run-migrations.ts';
 import { escapeHtml, patchElementsEvent } from './html.ts';
 import {
   createOpenPrsPoller,
@@ -238,14 +239,31 @@ app.get('/', async (_req, res) => {
   `);
 });
 
-// Start the minute-by-minute refresh of the open pull request dropdowns.
-openPrs.start();
+/**
+ * Starts the server: applies pending database migrations first, then begins
+ * polling the open pull requests and starts listening for HTTP requests.
+ *
+ * Migrations are applied on every start (they are idempotent) so the database
+ * schema is always up to date before any agent runs.
+ */
+async function start(): Promise<void> {
+  console.log('=== Database migrations ===');
+  await runMigrations();
 
-const server = app.listen(PORT, () => {
-  console.log(`Server running at http://localhost:${PORT}/`);
-});
+  // Start the minute-by-minute refresh of the open pull request dropdowns.
+  openPrs.start();
 
-server.on('error', (error: NodeJS.ErrnoException) => {
-  console.error('Server error:', error);
+  const server = app.listen(PORT, () => {
+    console.log(`Server running at http://localhost:${PORT}/`);
+  });
+
+  server.on('error', (error: NodeJS.ErrnoException) => {
+    console.error('Server error:', error);
+    process.exit(1);
+  });
+}
+
+start().catch((error) => {
+  console.error('Fatal error:', error);
   process.exit(1);
 });

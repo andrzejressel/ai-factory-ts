@@ -74,7 +74,7 @@ Note: signal keys written with hyphens in HTML (`data-signals:pr-agent-url`) bec
 - `../pr-fix-failed-actions/pr-fix-failed-actions.ts` — `runPrFixFailedActions`
 - `../pr-review/pr-review.ts` — `runPrReviewAgent`
 - `../issue-refiner/issue-refiner.ts` — `runIssueRefinerAgent`
-- Datastar (loaded client-side from `https://cdn.jsdelivr.net/gh/starfederation/datastar@v1.0.5/...`) — the page is served by this server, and `data-star.dev:443` is whitelisted in `config.yaml` for sandboxes
+- Datastar (loaded client-side from `https://cdn.jsdelivr.net/gh/starfederation/datastar@v1.0.5/...`) — the page is served by this server, and `data-star.dev:443` is whitelisted in `config.yaml` for sandboxes. Note: if fetching `datastar.js` returns an `Approval required for ...` message in the body, the jsDelivr host is not whitelisted for sandboxes — use the provided docs at <https://data-star.dev/docs.md> instead (see the Sandbox Network Whitelisting section of the root `AGENTS.md`)
 - Environment variables: `PORT` (optional, default `3000`); the agents themselves require `COMMANDCODE_API_KEY` and `GITHUB_TOKEN` (plus `POSTGRES_CONNECTION_STRING` for checkpointers). `GITHUB_TOKEN` is also needed for the open-PR list; without it the dropdowns just show the placeholder and the failure is logged.
 - Run configuration: `.run/Web server.run.xml` (runs `agents/web-server/index.ts` from `src/` with `--env-file=$ProjectFileDir$/.env`)
 

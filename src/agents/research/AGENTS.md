@@ -15,7 +15,7 @@ The **Research Agent** is a general-purpose headless coding agent that runs insi
 3. **Clones the repository** (`https://github.com/andrzejressel/ai-factory-ts.git`) into `/home/agent/workspace/code` inside the sandbox.
 4. **Installs dependencies** by running `npm ci` inside the sandbox.
 5. **Creates a deep agent** (`createDeepAgent` from `deepagents`) with:
-   - LLM: `nvidia/nemotron-3.5-super-vl-120b-a12b` via NVIDIA API (`NVIDIA_API_KEY` env var required).
+   - LLM: `deepseek/deepseek-v4.1-flash` via CommandCode API (`COMMANDCODE_API_KEY` env var required).
    - System prompt: `researchInstructions` — steers the agent to act as a headless coding agent performing research and gathering information.
    - Memory: `AGENTS.md` from the target directory.
    - Backend: the Docker sandbox.
@@ -33,7 +33,7 @@ The **Research Agent** is a general-purpose headless coding agent that runs insi
 - Runs `npm run format` (Prettier) to format all changed files.
 - Commits all staged changes to a new branch and pushes to `origin`.
 - Opens a GitHub pull request from the new branch against `main`.
-- Requires `NVIDIA_API_KEY` environment variable (LLM) and `GITHUB_TOKEN` (for creating the PR via Octokit).
+- Requires `COMMANDCODE_API_KEY` environment variable (LLM) and `GITHUB_TOKEN` (for creating the PR via Octokit).
 
 ## Dependencies
 
@@ -50,7 +50,7 @@ The **Research Agent** is a general-purpose headless coding agent that runs insi
 - `src/observability.ts` — `traceAgent`
 - `src/config.ts` — `getSandboxKit`
 - `src/llm.ts` — `createSharedModel`
-- Environment variables: `NVIDIA_API_KEY`, `GITHUB_TOKEN`
+- Environment variables: `COMMANDCODE_API_KEY`, `GITHUB_TOKEN`
 
 ## Notes
 

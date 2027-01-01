@@ -18,7 +18,7 @@ The **PR Agent** (`runPrAgent`) executes a user-provided command on a GitHub pul
 5. **Checks out the PR's head branch** at the head SHA (with fallback to plain checkout if the initial checkout/pull fails).
 6. **Installs dependencies** by running `npm ci` inside the sandbox.
 7. **Creates a deep agent** (`createDeepAgent`) with:
-   - LLM: `nvidia/nemotron-3.5-super-vl-120b-a12b` via NVIDIA API (`NVIDIA_API_KEY` env var required).
+   - LLM: `deepseek/deepseek-v4.1-flash` via CommandCode API (`COMMANDCODE_API_KEY` env var required).
    - System prompt: `prAgentInstructions` — steers the agent to execute the user-provided command on the PR branch codebase.
    - Memory: `AGENTS.md` from the target directory.
    - Backend: the Docker sandbox.
@@ -35,7 +35,7 @@ The **PR Agent** (`runPrAgent`) executes a user-provided command on a GitHub pul
 - Modifies files in the PR's head branch based on the user-provided command.
 - Runs `npm run format` (Prettier) to format all changed files.
 - Commits all staged changes and pushes directly to the PR's head branch on `origin`.
-- Requires `NVIDIA_API_KEY` environment variable (LLM) and `GITHUB_TOKEN` (GitHub API access via Octokit).
+- Requires `COMMANDCODE_API_KEY` environment variable (LLM) and `GITHUB_TOKEN` (GitHub API access via Octokit).
 
 ## Dependencies
 
@@ -52,7 +52,7 @@ The **PR Agent** (`runPrAgent`) executes a user-provided command on a GitHub pul
 - `src/observability.ts` — `traceAgent`
 - `src/config.ts` — `getSandboxKit`
 - `src/llm.ts` — `createSharedModel`
-- Environment variables: `NVIDIA_API_KEY`, `GITHUB_TOKEN`
+- Environment variables: `COMMANDCODE_API_KEY`, `GITHUB_TOKEN`
 
 ## Notes
 

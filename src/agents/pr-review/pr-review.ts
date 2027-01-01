@@ -10,6 +10,7 @@ import { getPrDiff } from '../../git.ts';
 import { traceAgent } from '../../observability.ts';
 import { getSandboxKit, getSandboxNetworkUrls } from '../../config.ts';
 import { createPostgresCheckpointer } from '../../langgraph-postgres-checkpointer.ts';
+import { toolReasoningMiddleware } from '../../middleware/toolReasoningMiddleware.ts';
 import * as z from 'zod';
 
 // Zod schema for structured review output
@@ -259,6 +260,7 @@ export async function runPrReviewAgent(prUrl: string): Promise<ReviewComment[]> 
       backend: sandbox,
       systemPrompt: prReviewInstructions,
       checkpointer,
+      middleware: [toolReasoningMiddleware],
       // No responseFormat - we want natural language output
     });
 

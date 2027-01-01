@@ -9,6 +9,7 @@ import { shQuote, formatCode, installDependencies } from '../../utils.ts';
 import { traceAgent } from '../../observability.ts';
 import { getSandboxKit, getSandboxNetworkUrls } from '../../config.ts';
 import { createPostgresCheckpointer } from '../../langgraph-postgres-checkpointer.ts';
+import { toolReasoningMiddleware } from '../../middleware/toolReasoningMiddleware.ts';
 import * as z from 'zod';
 
 // Zod schema for structured issue refinement questions output
@@ -342,6 +343,7 @@ export async function runIssueRefinerAgent(issueUrl: string): Promise<void> {
       backend: sandbox,
       systemPrompt: issueRefinerInstructions,
       checkpointer,
+      middleware: [toolReasoningMiddleware],
       // No responseFormat - we want natural language output
     });
 

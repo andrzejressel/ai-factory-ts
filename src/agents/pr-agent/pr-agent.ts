@@ -9,6 +9,7 @@ import { getGitDiff, getPrDiff, updatePrDescription } from '../../git.ts';
 import { traceAgent } from '../../observability.ts';
 import { getSandboxKit, getSandboxNetworkUrls } from '../../config.ts';
 import { createPostgresCheckpointer } from '../../langgraph-postgres-checkpointer.ts';
+import { toolReasoningMiddleware } from '../../middleware/toolReasoningMiddleware.ts';
 import { generateCommitInformationForExistingBranch } from '../../utils/generate-commit-info.ts';
 
 // System prompt to steer the agent to execute a user-provided command on a PR branch
@@ -167,6 +168,7 @@ export async function runPrAgent(prUrl: string, command: string): Promise<void> 
       backend: sandbox,
       systemPrompt: prAgentInstructions,
       checkpointer,
+      middleware: [toolReasoningMiddleware],
     });
 
     console.log('Invoking agent with command...');

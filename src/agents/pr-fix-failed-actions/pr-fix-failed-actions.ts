@@ -9,6 +9,7 @@ import { getGitDiff, getPrDiff, updatePrDescription } from '../../git.ts';
 import { traceAgent } from '../../observability.ts';
 import { getSandboxKit, getSandboxNetworkUrls } from '../../config.ts';
 import { createPostgresCheckpointer } from '../../langgraph-postgres-checkpointer.ts';
+import { toolReasoningMiddleware } from '../../middleware/toolReasoningMiddleware.ts';
 import { generateCommitInformationForExistingBranch } from '../../utils/generate-commit-info.ts';
 
 // System prompt to steer the agent to fix code based on failed CI logs
@@ -319,6 +320,7 @@ export async function runPrFixFailedActions(prUrl: string): Promise<void> {
       backend: sandbox,
       systemPrompt: fixFailedActionsInstructions,
       checkpointer,
+      middleware: [toolReasoningMiddleware],
     });
 
     console.log('Invoking agent with failed action logs...');

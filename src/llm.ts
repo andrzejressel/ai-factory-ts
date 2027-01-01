@@ -37,8 +37,6 @@ export function createSharedModel(): ChatOpenAI {
 export function createKimiK31ProModel(): ChatOpenAI {
   return new ChatOpenAI({
     model: 'moonshotai/kimi-k3_1-pro',
-    temperature: 1,
-    topP: 0.95,
     maxCompletionTokens: 16384,
     configuration: getNvidiaConfig(),
   });
@@ -51,8 +49,6 @@ export function createKimiK31ProModel(): ChatOpenAI {
 export function createGlm53FlashModel(): ChatOpenAI {
   return new ChatOpenAI({
     model: 'z-ai/glm-5-3-flash',
-    temperature: 1,
-    topP: 0.95,
     maxCompletionTokens: 16384,
     configuration: getNvidiaConfig(),
   });

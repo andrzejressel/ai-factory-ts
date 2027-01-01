@@ -7,3 +7,4 @@ sandbox:
   networkUrls:
     - 'docs.langchain.com:443'
     - 'build.nvidia.com:443'
+    - 'data-star.dev:443'

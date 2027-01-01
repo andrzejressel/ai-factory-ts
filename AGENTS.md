@@ -42,6 +42,7 @@ This is a TypeScript project (`ai-factory-ts`) that provides a Docker-based sand
 | `src/database/migrations/0001-create-agent-runs.sql`        | SQL migration that creates the `agent_runs` table                                                                                    |
 | `src/database/agent-run-repository.ts`                      | `AgentRunRepository` — data access abstraction over the `agent_runs` table                                                           |
 | `src/database/migrate.ts`                                   | CLI entry point that applies all pending migrations via node-pg-migrate                                                              |
+| `src/database/run-migrations.ts`                            | `runMigrations()` — applies pending SQL migrations (called by `migrate.ts` and by the web server on startup)                         |
 | `.run/Web server.run.xml`                                   | JetBrains run configuration for the web server (runs `src/agents/web-server/index.ts`)                                               |
 
 ## Sandbox Network Whitelisting
@@ -114,7 +115,8 @@ In addition to the LangGraph checkpointer tables, the project has its own small 
 - **Migrations** use [node-pg-migrate](https://github.com/node-pg-migrate/node-pg-migrate). Migration files are plain `.sql` files under `src/database/migrations/`, named with a numeric prefix (e.g. `0001-create-agent-runs.sql`). Add new migrations by creating new numbered SQL files.
 - `src/database/pool.ts` provides `createDatabasePool()` (new `Pool`), `getSharedDatabasePool()` (lazy process-wide pool), `closeSharedDatabasePool()`, and `getPostgresConnectionString()` (reads `POSTGRES_CONNECTION_STRING`, defaulting to the docker-compose connection string).
 - `src/database/agent-run-repository.ts` holds `AgentRunRepository`, the data access abstraction over the `agent_runs` table (`create`, `findById`, `findByAgent`, `findByThreadId`, `findAll`, `update`, `updateStatus`, `delete`). Ids are UUIDv7 via the `uuidv7` package.
-- `src/database/migrate.ts` is the CLI entry point that applies pending migrations via node-pg-migrate.
+- `src/database/run-migrations.ts` exposes `runMigrations()` — applies all pending migrations via node-pg-migrate (idempotent). The migrations directory is resolved relative to the module (`MIGRATIONS_DIR`), so it works from any working directory.
+- `src/database/migrate.ts` is the CLI entry point that applies pending migrations via node-pg-migrate (a thin wrapper around `runMigrations()`).
 
 Apply migrations with the CLI entry point (`src/database/migrate.ts`):
 
@@ -122,7 +124,7 @@ Apply migrations with the CLI entry point (`src/database/migrate.ts`):
 node --env-file=.env src/database/migrate.ts
 ```
 
-or from the IDE via the `Database migrations` run configuration.
+or from the IDE via the `Database migrations` run configuration. The web server (`src/agents/web-server/index.ts`) also runs `runMigrations()` **automatically on startup**, before it starts listening, so the schema is always up to date when the server runs.
 
 ### `agent_runs` table
 

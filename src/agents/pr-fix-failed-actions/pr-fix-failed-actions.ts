@@ -347,7 +347,7 @@ export async function runPrFixFailedActions(prUrl: string): Promise<void> {
     const tracedStream = await traceAgent<
       { messages: { role: string; content: string }[] },
       unknown
-    >('deepAgentResearch', async (args) => {
+    >('deepAgentPrFixFailedActions', async (args) => {
       const chunks: unknown[] = [];
       for await (const chunk of await agent.stream(args, {
         streamMode: 'updates',

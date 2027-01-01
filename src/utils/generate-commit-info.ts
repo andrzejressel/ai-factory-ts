@@ -17,10 +17,14 @@ export interface CommitInfo {
 /**
  * Core function to generate commit title and message from a git diff.
  * Does not include branch name or original prompt appending.
+ *
+ * @param traceName - Name of the LangSmith trace to record for this invocation.
+ *                    Each public wrapper passes its own name so traces are distinguishable.
  */
 async function generateCoreCommitInfo(
   model: BaseLanguageModel,
-  gitDiff: string
+  gitDiff: string,
+  traceName: string
 ): Promise<{ commitTitle: string; commitMessage: string }> {
   const zodSchema = z.object({
     commitTitle: z.string().describe('A concise and descriptive title for the commit.'),
@@ -44,7 +48,7 @@ async function generateCoreCommitInfo(
       } | null;
       messages?: unknown[];
     }
-  >('generateCommitInformation', async (args) => agent.invoke(args));
+  >(traceName, async (args) => agent.invoke(args));
 
   const result = await tracedInvoke({
     messages: [
@@ -121,7 +125,7 @@ export async function generateCommitInformationWithBranch(
       } | null;
       messages?: unknown[];
     }
-  >('generateCommitInformation', async (args) => agent.invoke(args));
+  >('generateCommitInformationWithBranch', async (args) => agent.invoke(args));
 
   const result = await tracedInvoke({
     messages: [
@@ -173,7 +177,11 @@ export async function generateCommitInformationForExistingBranch(
   gitDiff: string,
   originalPrompt: string
 ): Promise<CommitInfo> {
-  const core = await generateCoreCommitInfo(model, gitDiff);
+  const core = await generateCoreCommitInfo(
+    model,
+    gitDiff,
+    'generateCommitInformationForExistingBranch'
+  );
 
   // Append the original prompt to the commit message so it is preserved in the commit description.
   return {

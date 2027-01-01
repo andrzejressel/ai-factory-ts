@@ -288,6 +288,8 @@ await traced(args);
 
 See `src/agents/research/index.ts` for examples of instrumenting both `createAgent` (via the centralized `generateCommitInformationWithBranch`/`generateCommitInformationForExistingBranch` utilities from `src/utils/generate-commit-info.ts`) and `createDeepAgent` streams.
 
+**Trace names must be unique per agent/step.** Do not reuse a trace name from another agent (a common mistake is copy-pasting `deepAgentResearch` into a new agent). Use the agent/function name, e.g. `deepAgentResearch`, `deepAgentAgentsUpdate`, `deepAgentPrAgent`, `deepAgentPrMergeMain`, `deepAgentPrFixFailedActions`, `deepAgentPrReview`, `deepAgentIssueRefiner`, `prReviewExtractor`, `issueRefinerExtractor`, `generateCommitInformationWithBranch`, `generateCommitInformationForExistingBranch`.
+
 ## State Persistence (PostgreSQL Checkpointers)
 
 All agents use a PostgreSQL-backed LangGraph checkpointer for state persistence across agent runs. This allows agents to resume from checkpoints, support time-travel debugging, and maintain conversation history across sessions.

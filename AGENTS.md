@@ -57,6 +57,16 @@ This is a TypeScript project (`ai-factory-ts`) that provides a Docker-based sand
 
 Network access from the sandboxes is whitelisted in `config.yaml` via the `sandbox.networkUrls` list (`host:port` entries). Any domain a sandbox needs to reach must be added there — currently `docs.langchain.com:443`, `api.commandcode.ai:443`, `data-star.dev:443`. The list is loaded by `getSandboxNetworkUrls()` in `src/config.ts` and passed to the Docker sandbox as its network access policy.
 
+**Do not add arbitrary domains to `sandbox.networkUrls`.** Agents only get GitHub access plus the whitelisted hosts; everything else (npm CDNs, jsDelivr, raw file hosts, etc.) is blocked by design.
+
+### Datastar
+
+Agents that need Datastar information must **use the provided docs** instead of reading or downloading the Datastar source code:
+
+- Docs: <https://data-star.dev/docs.md> (linked in this file, in the `src/agents/web-server/` row of the Agent Directories table)
+- Do **not** try to download `datastar.js` (e.g. `https://cdn.jsdelivr.net/gh/starfederation/datastar@...`) or read the Datastar repository source — those hosts are not whitelisted and the download will fail.
+- If the Datastar bundle is genuinely needed in code, add it as an npm dependency (`@starfederation/datastar`) rather than fetching it at runtime.
+
 ## LangGraph PostgreSQL Checkpointer
 
 To use PostgreSQL as a LangGraph checkpointer for state persistence across agent runs:

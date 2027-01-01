@@ -44,6 +44,14 @@ This is a TypeScript project (`ai-factory-ts`) that provides a Docker-based sand
 | `package.json`                                              | Scripts and dependencies                                                                                                             |
 | `docker-compose.yml`                                        | Docker Compose file for PostgreSQL used with LangGraph checkpointers                                                                 |
 | `src/langgraph-postgres-checkpointer.ts`                    | Helper to create PostgreSQL-backed LangGraph `PostgresSaver` checkpointers                                                           |
+| `src/database/pool.ts`                                      | pg connection pool helpers: `createDatabasePool()`, `getSharedDatabasePool()`, `getPostgresConnectionString()`                       |
+| `src/database/migrations/migration.ts`                      | `Migration` interface (`id`, `owner`, `description`, `sql`)                                                                          |
+| `src/database/migrations/0001-create-agent-runs.ts`         | Migration `0001-create-agent-runs` — creates the `agent_runs` table (owner: `andrzejressel`)                                         |
+| `src/database/migrations/index.ts`                          | Ordered list of all migrations (`migrations`)                                                                                        |
+| `src/database/migrations/runner.ts`                         | `runMigrations()`, `getAppliedMigrations()` — applies pending migrations, tracked in `schema_migrations`                             |
+| `src/database/agent-run-repository.ts`                      | `AgentRunRepository` — data access abstraction over the `agent_runs` table                                                           |
+| `src/database/index.ts`                                     | Barrel file re-exporting the whole database layer                                                                                    |
+| `src/database/migrate.ts`                                   | CLI entry point that applies all pending migrations                                                                                  |
 | `.run/Main.run.xml`                                         | JetBrains run configuration for the research agent (runs `src/agents/research/index.ts`)                                             |
 | `.run/PR Main.run.xml`                                      | JetBrains run configuration for the PR agent (runs `src/agents/pr-agent/index.ts`)                                                   |
 | `.run/PR Merge main.run.xml`                                | JetBrains run configuration for the PR merge-main agent (runs `src/agents/pr-merge-main/index.ts`)                                   |
@@ -101,6 +109,38 @@ When using the LangGraph PostgreSQL checkpointer, the following tables are autom
 
 All tables are owned by the `langgraph` database user.
 
+## Database Layer (`src/database/`)
+
+In addition to the LangGraph checkpointer tables, the project has its own small database layer for application data:
+
+- **Migrations** are plain SQL strings in TypeScript modules under `src/database/migrations/` (kept in TS so `tsc` compiles them — no separate `.sql` copy step). Each `Migration` has an `id`, an `owner` (who is responsible for it), a `description`, and `sql`.
+- `migrations` in `src/database/migrations/index.ts` is the ordered list of migrations. **Append new migrations to the end; never reorder or edit an already applied one.**
+- `runMigrations(pool, migrations?)` in `src/database/migrations/runner.ts` applies pending migrations, tracking them in the `schema_migrations` table (`id`, `owner`, `description`, `applied_at`). Each migration runs in its own transaction, and a `pg_advisory_lock` is held so concurrent runs are safe. `getAppliedMigrations(pool)` lists what has been applied.
+- `src/database/pool.ts` provides `createDatabasePool()` (new `Pool`), `getSharedDatabasePool()` (lazy process-wide pool), `closeSharedDatabasePool()`, and `getPostgresConnectionString()` (reads `POSTGRES_CONNECTION_STRING`, defaulting to the docker-compose connection string).
+- `src/database/agent-run-repository.ts` holds `AgentRunRepository`, the data access abstraction over the `agent_runs` table (`create`, `findById`, `findByAgent`, `findByThreadId`, `findAll`, `update`, `updateStatus`, `delete`). Ids are UUIDv7 via the `uuidv7` package.
+- `src/database/index.ts` re-exports everything from the layer.
+
+Apply migrations with the CLI entry point (`src/database/migrate.ts`):
+
+```bash
+node --env-file=.env src/database/migrate.ts
+```
+
+or from the IDE via the `Database migrations` run configuration.
+
+### `agent_runs` table
+
+Created by migration `0001-create-agent-runs` (owner: `andrzejressel`):
+
+| Column       | Type          | Notes                                                              |
+| ------------ | ------------- | ------------------------------------------------------------------ |
+| `id`         | `uuid`        | Primary key (UUIDv7)                                               |
+| `agent`      | `text`        | Agent name, e.g. `research` (indexed)                              |
+| `thread_id`  | `text`        | Optional LangGraph thread id (indexed)                             |
+| `status`     | `text`        | `pending` / `running` / `succeeded` / `failed` (default `pending`) |
+| `created_at` | `timestamptz` | Defaults to `now()`                                                |
+| `updated_at` | `timestamptz` | Defaults to `now()`, bumped by repository updates                  |
+
 ## IDE Run Configurations (`.run/`)
 
 The `.run/` directory contains JetBrains IDE run configurations that let you launch agents directly from the IDE:
@@ -115,6 +155,7 @@ The `.run/` directory contains JetBrains IDE run configurations that let you lau
 | `Issue Refiner`         | Issue refiner agent — analyzes GitHub issues and adds refinement questions            |
 | `AGENTS.md update`      | AGENTS.md update agent — reviews codebase and updates AGENTS.md files                 |
 | `Web server`            | Web server — Express app with a textarea + "Send" button that runs the research agent |
+| `Database migrations`   | Applies all pending database migrations (`src/database/migrate.ts`)                   |
 
 All configurations use `--env-file=$ProjectFileDir$/.env` and run TypeScript compilation before execution.
 
@@ -259,6 +300,7 @@ See `src/langgraph-postgres-checkpointer.ts` for full details on the checkpointe
 
 ## Notes
 
+- Entry points are run directly as `.ts` files with Node's built-in type stripping (e.g. `node src/database/migrate.ts`, and the `.run/*.run.xml` configs). Node's strip-only mode does **not** support TypeScript syntax that needs code generation — notably **parameter properties** (`constructor(private readonly pool: Pool) {}`), `enum`, and `namespace`. Use explicit field declarations instead. Run `node <file>.ts` on new entry points to confirm they load. Also note that `rewriteRelativeImportExtensions` + `allowImportingTsExtensions` mean relative imports must include the `.ts` extension.
 - All agents require `NVIDIA_API_KEY` environment variable (for the shared ChatOpenAI model via `src/llm.ts`) and `GITHUB_TOKEN` (for GitHub API access via Octokit in `src/github.ts`).
 - `src/git.test.ts` is a unit test that `npm test` will pick up and run; the only integration test file (`src/docker-sandbox-sandbox.int.test.ts`) is excluded by `vitest.config.ts`.
 - LangSmith observability is implemented in `src/observability.ts`. The `traceable` function comes from `langsmith/traceable` (the `langsmith` package is a transitive dependency of `@langchain/core`). New agents must be wrapped with `traceAgent`. Set `LANGCHAIN_API_KEY` (or `LANGSMITH_API_KEY`) and `LANGCHAIN_TRACING_V2=true` environment variables directly to enable tracing.

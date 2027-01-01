@@ -13,11 +13,9 @@ A small **Express** web server that exposes a browser UI for the research agent.
 1. **Starts an Express app** (`express.json()` middleware) listening on `PORT` (`process.env.PORT`, default `3000`). Logs `Server running at http://localhost:<PORT>/`.
 2. **Registers error handling** on the HTTP server — on error, logs it and exits with code `1`.
 3. **`GET /`** — serves a single HTML page that loads the Datastar script from CDN and contains:
-   - a greeting form (`data-on:submit="@post('/greet')"`),
    - a research form with a prompt textarea and "Send" button (`data-on:submit="@post('/research')"`),
    - an empty `#research-status` container for status updates.
-4. **`POST /greet`** — reads `name` from the JSON body (defaults to `World`) and replies with a Datastar SSE fragment patching `#greeting` with `<h2>Hello, <escaped name>!</h2>`.
-5. **`POST /research`** — reads `prompt` from the JSON body:
+4. **`POST /research`** — reads `prompt` from the JSON body:
    - If empty, responds with a Datastar fragment telling the user to enter a prompt first.
    - Otherwise responds with a "Research agent started" fragment, then calls `runResearchAgent(prompt)` **in the background** (not awaited), logging success/failure to the server console.
 

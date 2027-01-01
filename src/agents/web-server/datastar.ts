@@ -1,6 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { ServerSentEventGenerator } from '@starfederation/datastar-sdk/node';
 
+/** A single Datastar SSE stream bound to one HTTP response. */
+export type DatastarStream = ServerSentEventGenerator;
+
 /**
  * A single `datastar-patch-elements` patch: replaces the contents of `selector`
  * with `elements`.
@@ -12,18 +15,41 @@ export interface ElementsPatch {
 }
 
 /**
+ * Opens the single Datastar SSE stream for a request and runs `onStart` with the
+ * generator. `ServerSentEventGenerator.stream` must only be called once per request,
+ * so all events for the response must be sent through `stream` inside the callback.
+ * The SDK sets the `text/event-stream` headers and closes the response when the
+ * callback returns.
+ */
+export async function streamDatastar(
+  req: IncomingMessage,
+  res: ServerResponse,
+  onStart: (stream: DatastarStream) => Promise<void> | void
+): Promise<void> {
+  await ServerSentEventGenerator.stream(req, res, onStart);
+}
+
+/**
+ * Writes one `datastar-patch-elements` event that replaces the contents of
+ * `selector` with `html` (which must be a single line) on an already-open stream.
+ */
+export function patchFragment(stream: DatastarStream, selector: string, html: string): void {
+  stream.patchElements(html, { selector, mode: 'inner' });
+}
+
+/**
  * Streams one `datastar-patch-elements` event per patch to the browser using the
- * official Datastar SDK (`@starfederation/datastar-sdk`), which sets the SSE
- * response headers and closes the stream when the callback returns.
+ * official Datastar SDK (`@starfederation/datastar-sdk`) in a single stream for the
+ * whole request.
  */
 export async function streamElementPatches(
   req: IncomingMessage,
   res: ServerResponse,
   patches: ElementsPatch[]
 ): Promise<void> {
-  await ServerSentEventGenerator.stream(req, res, (stream) => {
+  await streamDatastar(req, res, (stream) => {
     for (const patch of patches) {
-      stream.patchElements(patch.elements, { selector: patch.selector, mode: 'inner' });
+      patchFragment(stream, patch.selector, patch.elements);
     }
   });
 }

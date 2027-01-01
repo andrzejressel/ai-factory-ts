@@ -1,4 +1,4 @@
-import express, { type Request, type Response } from 'express';
+import express from 'express';
 import { runResearchAgent } from '../research/research.ts';
 import { runAgentsUpdateAgent } from '../agents-update/agents-update.ts';
 import { runPrAgent } from '../pr-agent/pr-agent.ts';
@@ -6,7 +6,13 @@ import { runPrMergeMain } from '../pr-merge-main/pr-merge-main.ts';
 import { runPrFixFailedActions } from '../pr-fix-failed-actions/pr-fix-failed-actions.ts';
 import { runPrReviewAgent } from '../pr-review/pr-review.ts';
 import { runIssueRefinerAgent } from '../issue-refiner/issue-refiner.ts';
-import { readSignals, streamElementPatches } from './datastar.ts';
+import {
+  patchFragment,
+  readSignals,
+  streamDatastar,
+  streamElementPatches,
+  type DatastarStream,
+} from './datastar.ts';
 import { escapeHtml } from './html.ts';
 import {
   createOpenPrsPoller,
@@ -24,14 +30,6 @@ const app = express();
 const openPrs = createOpenPrsPoller();
 
 /**
- * Streams a single `datastar-patch-elements` event that replaces the contents of
- * `selector` with `html` (which must be a single line).
- */
-function sendFragment(req: Request, res: Response, selector: string, html: string): Promise<void> {
-  return streamElementPatches(req, res, [{ selector, elements: html }]);
-}
-
-/**
  * Reads a text value from the request signals. The first key with a non-empty value
  * wins, which lets the Datastar forms use their own per-form signal names while still
  * accepting the generic `prUrl` / `command` / `issueUrl` keys.
@@ -44,34 +42,34 @@ function readField(signals: Record<string, unknown>, keys: string[]): string {
   return '';
 }
 
-/** Sends a validation error fragment when the value is empty. Returns true when rejected. */
-async function rejectIfEmpty(
-  req: Request,
-  res: Response,
+/**
+ * Sends a validation error fragment on the request's stream when the value is empty.
+ * Returns true when rejected.
+ */
+function rejectIfEmpty(
+  stream: DatastarStream,
   statusSelector: string,
   value: string,
   message: string
-): Promise<boolean> {
+): boolean {
   if (value) return false;
-  await sendFragment(req, res, statusSelector, `<p>${escapeHtml(message)}</p>`);
+  patchFragment(stream, statusSelector, `<p>${escapeHtml(message)}</p>`);
   return true;
 }
 
 /**
  * Starts an agent run in the background. Agents take a long time to finish, so
- * the HTTP response is sent immediately and progress is only logged to the
- * server console.
+ * the "started" fragment is sent immediately on the request's stream and progress
+ * is only logged to the server console.
  */
-async function runInBackground(
-  req: Request,
-  res: Response,
+function runInBackground(
+  stream: DatastarStream,
   statusSelector: string,
   agentName: string,
   run: () => Promise<unknown>
-): Promise<void> {
-  await sendFragment(
-    req,
-    res,
+): void {
+  patchFragment(
+    stream,
     statusSelector,
     `<p>${escapeHtml(agentName)} started. Progress is logged on the server console.</p>`
   );
@@ -88,19 +86,21 @@ async function runInBackground(
 app.post('/research', async (req, res) => {
   const prompt = readField(await readSignals(req), ['prompt']);
 
-  if (await rejectIfEmpty(req, res, '#research-status', prompt, 'Please enter a prompt first.')) {
-    return;
-  }
+  await streamDatastar(req, res, (stream) => {
+    if (rejectIfEmpty(stream, '#research-status', prompt, 'Please enter a prompt first.')) {
+      return;
+    }
 
-  await runInBackground(req, res, '#research-status', 'Research agent', () =>
-    runResearchAgent(prompt)
-  );
+    runInBackground(stream, '#research-status', 'Research agent', () => runResearchAgent(prompt));
+  });
 });
 
 app.post('/agents-update', async (req, res) => {
-  await runInBackground(req, res, '#agents-update-status', 'AGENTS.md update agent', () =>
-    runAgentsUpdateAgent()
-  );
+  await streamDatastar(req, res, (stream) => {
+    runInBackground(stream, '#agents-update-status', 'AGENTS.md update agent', () =>
+      runAgentsUpdateAgent()
+    );
+  });
 });
 
 app.post('/pr-agent', async (req, res) => {
@@ -108,84 +108,74 @@ app.post('/pr-agent', async (req, res) => {
   const prUrl = readField(signals, ['prAgentUrl', 'prUrl']);
   const command = readField(signals, ['prAgentCommand', 'command']);
 
-  if (
-    (await rejectIfEmpty(req, res, '#pr-agent-status', prUrl, 'Please enter a PR URL first.')) ||
-    (await rejectIfEmpty(req, res, '#pr-agent-status', command, 'Please enter a command first.'))
-  ) {
-    return;
-  }
+  await streamDatastar(req, res, (stream) => {
+    if (
+      rejectIfEmpty(stream, '#pr-agent-status', prUrl, 'Please enter a PR URL first.') ||
+      rejectIfEmpty(stream, '#pr-agent-status', command, 'Please enter a command first.')
+    ) {
+      return;
+    }
 
-  await runInBackground(req, res, '#pr-agent-status', 'PR agent', () => runPrAgent(prUrl, command));
+    runInBackground(stream, '#pr-agent-status', 'PR agent', () => runPrAgent(prUrl, command));
+  });
 });
 
 app.post('/pr-merge-main', async (req, res) => {
   const prUrl = readField(await readSignals(req), ['prMergeMainUrl', 'prUrl']);
 
-  if (
-    await rejectIfEmpty(req, res, '#pr-merge-main-status', prUrl, 'Please enter a PR URL first.')
-  ) {
-    return;
-  }
+  await streamDatastar(req, res, (stream) => {
+    if (rejectIfEmpty(stream, '#pr-merge-main-status', prUrl, 'Please enter a PR URL first.')) {
+      return;
+    }
 
-  await runInBackground(req, res, '#pr-merge-main-status', 'PR merge-main agent', () =>
-    runPrMergeMain(prUrl)
-  );
+    runInBackground(stream, '#pr-merge-main-status', 'PR merge-main agent', () =>
+      runPrMergeMain(prUrl)
+    );
+  });
 });
 
 app.post('/pr-fix-failed-actions', async (req, res) => {
   const prUrl = readField(await readSignals(req), ['prFixFailedActionsUrl', 'prUrl']);
 
-  if (
-    await rejectIfEmpty(
-      req,
-      res,
-      '#pr-fix-failed-actions-status',
-      prUrl,
-      'Please enter a PR URL first.'
-    )
-  ) {
-    return;
-  }
+  await streamDatastar(req, res, (stream) => {
+    if (
+      rejectIfEmpty(stream, '#pr-fix-failed-actions-status', prUrl, 'Please enter a PR URL first.')
+    ) {
+      return;
+    }
 
-  await runInBackground(
-    req,
-    res,
-    '#pr-fix-failed-actions-status',
-    'PR fix-failed-actions agent',
-    () => runPrFixFailedActions(prUrl)
-  );
+    runInBackground(stream, '#pr-fix-failed-actions-status', 'PR fix-failed-actions agent', () =>
+      runPrFixFailedActions(prUrl)
+    );
+  });
 });
 
 app.post('/pr-review', async (req, res) => {
   const prUrl = readField(await readSignals(req), ['prReviewUrl', 'prUrl']);
 
-  if (await rejectIfEmpty(req, res, '#pr-review-status', prUrl, 'Please enter a PR URL first.')) {
-    return;
-  }
+  await streamDatastar(req, res, (stream) => {
+    if (rejectIfEmpty(stream, '#pr-review-status', prUrl, 'Please enter a PR URL first.')) {
+      return;
+    }
 
-  await runInBackground(req, res, '#pr-review-status', 'PR review agent', () =>
-    runPrReviewAgent(prUrl)
-  );
+    runInBackground(stream, '#pr-review-status', 'PR review agent', () => runPrReviewAgent(prUrl));
+  });
 });
 
 app.post('/issue-refiner', async (req, res) => {
   const issueUrl = readField(await readSignals(req), ['issueRefinerUrl', 'issueUrl']);
 
-  if (
-    await rejectIfEmpty(
-      req,
-      res,
-      '#issue-refiner-status',
-      issueUrl,
-      'Please enter an issue URL first.'
-    )
-  ) {
-    return;
-  }
+  await streamDatastar(req, res, (stream) => {
+    if (
+      rejectIfEmpty(stream, '#issue-refiner-status', issueUrl, 'Please enter an issue URL first.')
+    ) {
+      return;
+    }
 
-  await runInBackground(req, res, '#issue-refiner-status', 'Issue refiner agent', () =>
-    runIssueRefinerAgent(issueUrl)
-  );
+    runInBackground(stream, '#issue-refiner-status', 'Issue refiner agent', () =>
+      runIssueRefinerAgent(issueUrl)
+    );
+  });
 });
 
 app.get('/open-prs', async (req, res) => {

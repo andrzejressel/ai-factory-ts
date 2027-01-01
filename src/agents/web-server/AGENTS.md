@@ -9,7 +9,7 @@ The PR-related forms show a **dropdown of the repository's open pull requests**,
 ## Entry point
 
 - `src/agents/web-server/index.ts` — the Express app, routes, and the HTML page.
-- `src/agents/web-server/datastar.ts` — thin wrapper over the official [`@starfederation/datastar-sdk`](https://github.com/starfederation/datastar-typescript) Node SDK: `streamElementPatches()` (SSE element patches) and `readSignals()` (client signals).
+- `src/agents/web-server/datastar.ts` — thin wrapper over the official [`@starfederation/datastar-sdk`](https://github.com/starfederation/datastar-typescript) Node SDK: `streamDatastar()`/`patchFragment()`/`streamElementPatches()` (one SSE stream per request) and `readSignals()` (client signals).
 - `src/agents/web-server/datastar.test.ts` — unit tests for the above.
 - `src/agents/web-server/open-prs.ts` — open-PR polling/cache and PR dropdown rendering.
 - `src/agents/web-server/open-prs.test.ts` — unit tests for the above.
@@ -59,9 +59,11 @@ Note: signal keys written with hyphens in HTML (`data-signals:pr-agent-url`) bec
 
 All Datastar communication goes through the **official SDK** (`@starfederation/datastar-sdk`, imported as `@starfederation/datastar-sdk/node`), wrapped by `src/agents/web-server/datastar.ts` — do not hand-build `event: datastar-patch-elements` SSE strings.
 
-- `streamElementPatches(req, res, patches)` calls `ServerSentEventGenerator.stream(req, res, …)` and emits one `stream.patchElements(elements, { selector, mode: 'inner' })` per `{ selector, elements }` patch. The SDK sets the `text/event-stream` headers, writes the SSE frames, and closes the response when the callback returns.
+- `streamDatastar(req, res, onStart)` calls `ServerSentEventGenerator.stream(req, res, onStart)` once for the whole request and passes the stream to `onStart`. `ServerSentEventGenerator.stream` must only be called **once per request** (it opens the SSE connection and closes the response when the callback returns); send every event for the response through that single `stream`.
+- `patchFragment(stream, selector, html)` writes one `datastar-patch-elements` event (`mode: 'inner'`) on an already-open stream.
+- `streamElementPatches(req, res, patches)` is the convenience wrapper that opens a single `streamDatastar` and emits one `patchFragment` per `{ selector, elements }` patch.
 - `readSignals(req)` calls `ServerSentEventGenerator.readSignals(req)` and returns the signals (or `{}` when absent/unparseable). The SDK reads the `datastar` query parameter for `GET`/`DELETE` and the raw JSON body for other methods — which is why `express.json()` is **not** mounted.
-- `renderPrOptionsPatches()` (in `open-prs.ts`) returns the patches for `GET /open-prs`; `sendFragment()` in `index.ts` wraps a single patch.
+- `renderPrOptionsPatches()` (in `open-prs.ts`) returns the patches for `GET /open-prs`; the agent `POST` routes use `streamDatastar` with `rejectIfEmpty`/`runInBackground` helpers that send through the single stream.
 
 Each patch's `elements` HTML must be a single line. `escapeHtml()` (in `html.ts`) escapes `&`, `<`, `>`, `"` and collapses newlines into spaces before values are interpolated into HTML.
 

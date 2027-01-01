@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { describe, expect, it } from 'vitest';
-import { readSignals, streamElementPatches } from './datastar.ts';
+import { patchFragment, readSignals, streamDatastar, streamElementPatches } from './datastar.ts';
 
 /** Minimal fake of an incoming request: an event emitter with a method and url. */
 function fakeRequest(method: string, url: string, body?: string): IncomingMessage {
@@ -22,6 +22,7 @@ interface FakeResponse {
   res: ServerResponse;
   body: string;
   headers: Record<string, unknown>;
+  headersWrites: number;
   ended: boolean;
 }
 
@@ -32,12 +33,14 @@ function fakeResponse(): FakeResponse {
     res: emitter as unknown as ServerResponse,
     body: '',
     headers: {},
+    headersWrites: 0,
     ended: false,
   };
 
   Object.assign(emitter, {
     writeHead: (_status: number, headers: Record<string, unknown>) => {
       recorded.headers = headers;
+      recorded.headersWrites += 1;
       return emitter;
     },
     flushHeaders: () => emitter,
@@ -54,6 +57,47 @@ function fakeResponse(): FakeResponse {
   return recorded;
 }
 
+describe('streamDatastar', () => {
+  it('opens a single SSE stream for the whole request and sends all patches on it', async () => {
+    const res = fakeResponse();
+
+    await streamDatastar(fakeRequest('POST', '/research'), res.res, (stream) => {
+      patchFragment(stream, '#a', '<p>one</p>');
+      patchFragment(stream, '#b', '<p>two</p>');
+    });
+
+    expect(res.headersWrites).toBe(1);
+    expect(res.headers['Content-Type']).toBe('text/event-stream');
+    expect(res.body).toBe(
+      'event: datastar-patch-elements\n' +
+        'data: selector #a\n' +
+        'data: mode inner\n' +
+        'data: elements <p>one</p>\n' +
+        '\n' +
+        'event: datastar-patch-elements\n' +
+        'data: selector #b\n' +
+        'data: mode inner\n' +
+        'data: elements <p>two</p>\n' +
+        '\n'
+    );
+    expect(res.ended).toBe(true);
+  });
+
+  it('supports async callbacks sending patches after awaiting work', async () => {
+    const res = fakeResponse();
+
+    await streamDatastar(fakeRequest('GET', '/'), res.res, async (stream) => {
+      patchFragment(stream, '#a', '<p>one</p>');
+      await Promise.resolve();
+      patchFragment(stream, '#a', '<p>two</p>');
+    });
+
+    expect(res.headersWrites).toBe(1);
+    expect(res.body.match(/event: datastar-patch-elements/g)).toHaveLength(2);
+    expect(res.ended).toBe(true);
+  });
+});
+
 describe('streamElementPatches', () => {
   it('streams one datastar-patch-elements event per patch', async () => {
     const res = fakeResponse();
@@ -63,6 +107,7 @@ describe('streamElementPatches', () => {
       { selector: '#b', elements: '<p>two</p>' },
     ]);
 
+    expect(res.headersWrites).toBe(1);
     expect(res.headers['Content-Type']).toBe('text/event-stream');
     expect(res.body).toBe(
       'event: datastar-patch-elements\n' +

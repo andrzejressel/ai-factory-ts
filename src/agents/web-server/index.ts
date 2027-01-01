@@ -6,13 +6,13 @@ import { runPrMergeMain } from '../pr-merge-main/pr-merge-main.ts';
 import { runPrFixFailedActions } from '../pr-fix-failed-actions/pr-fix-failed-actions.ts';
 import { runPrReviewAgent } from '../pr-review/pr-review.ts';
 import { runIssueRefinerAgent } from '../issue-refiner/issue-refiner.ts';
-import { escapeHtml, patchElementsEvent } from './html.ts';
+import { readSignals, streamElementPatches } from './datastar.ts';
+import { escapeHtml } from './html.ts';
 import {
   createOpenPrsPoller,
   getPrDropdown,
   OPEN_PRS_REFRESH_INTERVAL_MS,
-  readDatastarSignals,
-  renderPrOptionsEvents,
+  renderPrOptionsPatches,
   renderPrSelect,
 } from './open-prs.ts';
 
@@ -20,45 +20,40 @@ const PORT = Number(process.env.PORT) || 3000;
 
 const app = express();
 
-app.use(express.json());
-
 /** Open pull requests of the agents' repository, refreshed every minute. */
 const openPrs = createOpenPrsPoller();
 
-// `html` must be a single line
-function sendFragment(res: Response, selector: string, html: string): void {
-  res.type('text/event-stream');
-  res.send(patchElementsEvent(selector, html));
-}
-
-function sendEvents(res: Response, events: string): void {
-  res.type('text/event-stream');
-  res.send(events);
+/**
+ * Streams a single `datastar-patch-elements` event that replaces the contents of
+ * `selector` with `html` (which must be a single line).
+ */
+function sendFragment(req: Request, res: Response, selector: string, html: string): Promise<void> {
+  return streamElementPatches(req, res, [{ selector, elements: html }]);
 }
 
 /**
- * Reads a text value from the JSON body. The first key with a non-empty value wins,
- * which lets the Datastar forms use their own per-form signal names while still
+ * Reads a text value from the request signals. The first key with a non-empty value
+ * wins, which lets the Datastar forms use their own per-form signal names while still
  * accepting the generic `prUrl` / `command` / `issueUrl` keys.
  */
-function readField(body: unknown, keys: string[]): string {
-  const record = (body ?? {}) as Record<string, unknown>;
+function readField(signals: Record<string, unknown>, keys: string[]): string {
   for (const key of keys) {
-    const value = String(record[key] ?? '').trim();
+    const value = String(signals[key] ?? '').trim();
     if (value) return value;
   }
   return '';
 }
 
 /** Sends a validation error fragment when the value is empty. Returns true when rejected. */
-function rejectIfEmpty(
+async function rejectIfEmpty(
+  req: Request,
   res: Response,
   statusSelector: string,
   value: string,
   message: string
-): boolean {
+): Promise<boolean> {
   if (value) return false;
-  sendFragment(res, statusSelector, `<p>${escapeHtml(message)}</p>`);
+  await sendFragment(req, res, statusSelector, `<p>${escapeHtml(message)}</p>`);
   return true;
 }
 
@@ -67,13 +62,15 @@ function rejectIfEmpty(
  * the HTTP response is sent immediately and progress is only logged to the
  * server console.
  */
-function runInBackground(
+async function runInBackground(
+  req: Request,
   res: Response,
   statusSelector: string,
   agentName: string,
   run: () => Promise<unknown>
-): void {
-  sendFragment(
+): Promise<void> {
+  await sendFragment(
+    req,
     res,
     statusSelector,
     `<p>${escapeHtml(agentName)} started. Progress is logged on the server console.</p>`
@@ -88,79 +85,114 @@ function runInBackground(
     });
 }
 
-app.post('/research', (req, res) => {
-  const prompt = readField(req.body, ['prompt']);
+app.post('/research', async (req, res) => {
+  const prompt = readField(await readSignals(req), ['prompt']);
 
-  if (rejectIfEmpty(res, '#research-status', prompt, 'Please enter a prompt first.')) return;
+  if (await rejectIfEmpty(req, res, '#research-status', prompt, 'Please enter a prompt first.')) {
+    return;
+  }
 
-  runInBackground(res, '#research-status', 'Research agent', () => runResearchAgent(prompt));
+  await runInBackground(req, res, '#research-status', 'Research agent', () =>
+    runResearchAgent(prompt)
+  );
 });
 
-app.post('/agents-update', (_req, res) => {
-  runInBackground(res, '#agents-update-status', 'AGENTS.md update agent', () =>
+app.post('/agents-update', async (req, res) => {
+  await runInBackground(req, res, '#agents-update-status', 'AGENTS.md update agent', () =>
     runAgentsUpdateAgent()
   );
 });
 
-app.post('/pr-agent', (req, res) => {
-  const prUrl = readField(req.body, ['prAgentUrl', 'prUrl']);
-  const command = readField(req.body, ['prAgentCommand', 'command']);
+app.post('/pr-agent', async (req, res) => {
+  const signals = await readSignals(req);
+  const prUrl = readField(signals, ['prAgentUrl', 'prUrl']);
+  const command = readField(signals, ['prAgentCommand', 'command']);
 
   if (
-    rejectIfEmpty(res, '#pr-agent-status', prUrl, 'Please enter a PR URL first.') ||
-    rejectIfEmpty(res, '#pr-agent-status', command, 'Please enter a command first.')
+    (await rejectIfEmpty(req, res, '#pr-agent-status', prUrl, 'Please enter a PR URL first.')) ||
+    (await rejectIfEmpty(req, res, '#pr-agent-status', command, 'Please enter a command first.'))
   ) {
     return;
   }
 
-  runInBackground(res, '#pr-agent-status', 'PR agent', () => runPrAgent(prUrl, command));
+  await runInBackground(req, res, '#pr-agent-status', 'PR agent', () => runPrAgent(prUrl, command));
 });
 
-app.post('/pr-merge-main', (req, res) => {
-  const prUrl = readField(req.body, ['prMergeMainUrl', 'prUrl']);
+app.post('/pr-merge-main', async (req, res) => {
+  const prUrl = readField(await readSignals(req), ['prMergeMainUrl', 'prUrl']);
 
-  if (rejectIfEmpty(res, '#pr-merge-main-status', prUrl, 'Please enter a PR URL first.')) return;
-
-  runInBackground(res, '#pr-merge-main-status', 'PR merge-main agent', () => runPrMergeMain(prUrl));
-});
-
-app.post('/pr-fix-failed-actions', (req, res) => {
-  const prUrl = readField(req.body, ['prFixFailedActionsUrl', 'prUrl']);
-
-  if (rejectIfEmpty(res, '#pr-fix-failed-actions-status', prUrl, 'Please enter a PR URL first.')) {
+  if (
+    await rejectIfEmpty(req, res, '#pr-merge-main-status', prUrl, 'Please enter a PR URL first.')
+  ) {
     return;
   }
 
-  runInBackground(res, '#pr-fix-failed-actions-status', 'PR fix-failed-actions agent', () =>
-    runPrFixFailedActions(prUrl)
+  await runInBackground(req, res, '#pr-merge-main-status', 'PR merge-main agent', () =>
+    runPrMergeMain(prUrl)
   );
 });
 
-app.post('/pr-review', (req, res) => {
-  const prUrl = readField(req.body, ['prReviewUrl', 'prUrl']);
+app.post('/pr-fix-failed-actions', async (req, res) => {
+  const prUrl = readField(await readSignals(req), ['prFixFailedActionsUrl', 'prUrl']);
 
-  if (rejectIfEmpty(res, '#pr-review-status', prUrl, 'Please enter a PR URL first.')) return;
-
-  runInBackground(res, '#pr-review-status', 'PR review agent', () => runPrReviewAgent(prUrl));
-});
-
-app.post('/issue-refiner', (req, res) => {
-  const issueUrl = readField(req.body, ['issueRefinerUrl', 'issueUrl']);
-
-  if (rejectIfEmpty(res, '#issue-refiner-status', issueUrl, 'Please enter an issue URL first.')) {
+  if (
+    await rejectIfEmpty(
+      req,
+      res,
+      '#pr-fix-failed-actions-status',
+      prUrl,
+      'Please enter a PR URL first.'
+    )
+  ) {
     return;
   }
 
-  runInBackground(res, '#issue-refiner-status', 'Issue refiner agent', () =>
+  await runInBackground(
+    req,
+    res,
+    '#pr-fix-failed-actions-status',
+    'PR fix-failed-actions agent',
+    () => runPrFixFailedActions(prUrl)
+  );
+});
+
+app.post('/pr-review', async (req, res) => {
+  const prUrl = readField(await readSignals(req), ['prReviewUrl', 'prUrl']);
+
+  if (await rejectIfEmpty(req, res, '#pr-review-status', prUrl, 'Please enter a PR URL first.')) {
+    return;
+  }
+
+  await runInBackground(req, res, '#pr-review-status', 'PR review agent', () =>
+    runPrReviewAgent(prUrl)
+  );
+});
+
+app.post('/issue-refiner', async (req, res) => {
+  const issueUrl = readField(await readSignals(req), ['issueRefinerUrl', 'issueUrl']);
+
+  if (
+    await rejectIfEmpty(
+      req,
+      res,
+      '#issue-refiner-status',
+      issueUrl,
+      'Please enter an issue URL first.'
+    )
+  ) {
+    return;
+  }
+
+  await runInBackground(req, res, '#issue-refiner-status', 'Issue refiner agent', () =>
     runIssueRefinerAgent(issueUrl)
   );
 });
 
-app.get('/open-prs', async (req: Request, res: Response) => {
-  const signals = readDatastarSignals(req.query);
+app.get('/open-prs', async (req, res) => {
+  const signals = await readSignals(req);
   // The poller keeps the list fresh, so this is normally a cache read.
   const pullRequests = await openPrs.getPullRequests();
-  sendEvents(res, renderPrOptionsEvents(pullRequests, signals));
+  await streamElementPatches(req, res, renderPrOptionsPatches(pullRequests, signals));
 });
 
 app.get('/', async (_req, res) => {

@@ -4,9 +4,8 @@ import {
   createOpenPrsPoller,
   getPrDropdown,
   PR_DROPDOWNS,
-  readDatastarSignals,
   renderPrOptions,
-  renderPrOptionsEvents,
+  renderPrOptionsPatches,
   renderPrSelect,
 } from './open-prs.ts';
 
@@ -108,45 +107,41 @@ describe('renderPrSelect', () => {
   });
 });
 
-describe('renderPrOptionsEvents', () => {
-  it('emits one patch event per dropdown targeting its select', () => {
-    const events = renderPrOptionsEvents([pr(1)], { prReviewUrl: pr(1).url });
+describe('renderPrOptionsPatches', () => {
+  it('builds one patch per dropdown targeting its select', () => {
+    const patches = renderPrOptionsPatches([pr(1)], { prReviewUrl: pr(1).url });
 
-    expect(events.match(/event: datastar-patch-elements/g)).toHaveLength(PR_DROPDOWNS.length);
-    for (const dropdown of PR_DROPDOWNS) {
-      expect(events).toContain(`data: selector #${dropdown.id}`);
+    expect(patches).toHaveLength(PR_DROPDOWNS.length);
+    expect(patches.map((patch) => patch.selector)).toEqual(
+      PR_DROPDOWNS.map((dropdown) => `#${dropdown.id}`)
+    );
+    for (const patch of patches) {
+      expect(patch.elements).toContain(`<option value="${pr(1).url}"`);
+      expect(patch.elements).toContain('>#1 — PR 1</option>');
     }
-    expect(events).toContain('data: mode inner');
-    expect(events).toContain(`<option value="${pr(1).url}" selected>#1 — PR 1</option>`);
   });
 
   it('uses each dropdown signal to preserve its own selection', () => {
-    const events = renderPrOptionsEvents([pr(1), pr(2)], {
+    const patches = renderPrOptionsPatches([pr(1), pr(2)], {
       prAgentUrl: pr(1).url,
       prReviewUrl: pr(2).url,
     });
 
-    const blocks = events.split('\n\n');
-    const prAgentBlock = blocks.find((b) => b.includes(`#${PR_DROPDOWNS[0].id}`))!;
-    const reviewBlock = blocks.find((b) => b.includes(`#${PR_DROPDOWNS[3].id}`))!;
+    const prAgentPatch = patches.find((patch) => patch.selector === `#${PR_DROPDOWNS[0].id}`)!;
+    const reviewPatch = patches.find((patch) => patch.selector === `#${PR_DROPDOWNS[3].id}`)!;
 
-    expect(prAgentBlock).toContain(`<option value="${pr(1).url}" selected>`);
-    expect(reviewBlock).toContain(`<option value="${pr(2).url}" selected>`);
-  });
-});
-
-describe('readDatastarSignals', () => {
-  it('parses the JSON object Datastar puts in the datastar query parameter', () => {
-    const query = { datastar: JSON.stringify({ prAgentUrl: 'https://example.com/pull/1' }) };
-
-    expect(readDatastarSignals(query)).toEqual({ prAgentUrl: 'https://example.com/pull/1' });
+    expect(prAgentPatch.elements).toContain(`<option value="${pr(1).url}" selected>`);
+    expect(reviewPatch.elements).toContain(`<option value="${pr(2).url}" selected>`);
   });
 
-  it('returns an empty object when the parameter is missing or malformed', () => {
-    expect(readDatastarSignals({})).toEqual({});
-    expect(readDatastarSignals(undefined)).toEqual({});
-    expect(readDatastarSignals({ datastar: 'not json' })).toEqual({});
-    expect(readDatastarSignals({ datastar: '[1,2]' })).toEqual({});
+  it('keeps every patch fragment on a single line', () => {
+    const patches = renderPrOptionsPatches([pr(1, 'Title\nwith a newline')], {
+      prAgentUrl: pr(1).url,
+    });
+
+    for (const patch of patches) {
+      expect(patch.elements).not.toContain('\n');
+    }
   });
 });
 

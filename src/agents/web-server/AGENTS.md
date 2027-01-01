@@ -9,18 +9,20 @@ The PR-related forms show a **dropdown of the repository's open pull requests**,
 ## Entry point
 
 - `src/agents/web-server/index.ts` — the Express app, routes, and the HTML page.
-- `src/agents/web-server/open-prs.ts` — open-PR polling/cache, PR dropdown rendering, Datastar signal parsing.
+- `src/agents/web-server/datastar.ts` — thin wrapper over the official [`@starfederation/datastar-sdk`](https://github.com/starfederation/datastar-typescript) Node SDK: `streamElementPatches()` (SSE element patches) and `readSignals()` (client signals).
+- `src/agents/web-server/datastar.test.ts` — unit tests for the above.
+- `src/agents/web-server/open-prs.ts` — open-PR polling/cache and PR dropdown rendering.
 - `src/agents/web-server/open-prs.test.ts` — unit tests for the above.
-- `src/agents/web-server/html.ts` — `escapeHtml()` and `patchElementsEvent()` (Datastar SSE event builder).
+- `src/agents/web-server/html.ts` — `escapeHtml()` (HTML escaping for interpolated values).
 
 ## What it does
 
-1. **Starts an Express app** (`express.json()` middleware) listening on `PORT` (`process.env.PORT`, default `3000`). Logs `Server running at http://localhost:<PORT>/`.
+1. **Starts an Express app** listening on `PORT` (`process.env.PORT`, default `3000`). Logs `Server running at http://localhost:<PORT>/`. There is **no `express.json()` middleware**: the Datastar SDK reads the raw request body stream itself (`ServerSentEventGenerator.readSignals(req)`), and a body already consumed by a JSON parser makes that call hang.
 2. **Registers error handling** on the HTTP server — on error, logs it and exits with code `1`.
 3. **Polls the open pull requests** — `createOpenPrsPoller()` (from `open-prs.ts`) fetches `listOpenPullRequests('andrzejressel', 'ai-factory-ts')` at server start and then every `OPEN_PRS_REFRESH_INTERVAL_MS` (60 s, `timer.unref()` so it never keeps the process alive). Concurrent refreshes share one in-flight request; a failed refresh logs the error and **keeps the previously fetched list** (it never empties the dropdowns).
 4. **`GET /`** — serves a single HTML page that loads the Datastar script from CDN and contains one form per agent (see the table below), each with its own status container (`#<agent>-status`) that receives the SSE status fragment. The PR forms contain a `<select>` whose options are rendered server-side from the cached open PR list (`renderPrSelect()`). The `<body>` carries `data-on-interval__duration.60s.leading="@get('/open-prs')"`, so the browser re-requests the options every minute.
-5. **`GET /open-prs`** — returns one `datastar-patch-elements` event per PR dropdown (`selector #<select-id>`, `mode inner`), replacing the `<option>` list with the current open PRs. It reads the page signals Datastar sends in the `datastar` query parameter (`readDatastarSignals()`) so each dropdown keeps its **current selection** (`selected` attribute on the matching option) and is not reset by a refresh.
-6. **One `POST` route per agent** — reads the form values from the JSON body, validates that required values are present (replying with a Datastar fragment telling the user what is missing), otherwise replies with an "agent started" fragment and calls the agent's `run*` function **in the background** (not awaited), logging success/failure to the server console.
+5. **`GET /open-prs`** — streams one `datastar-patch-elements` event per PR dropdown (`selector #<select-id>`, `mode inner`), replacing the `<option>` list with the current open PRs. It reads the page signals Datastar sends in the `datastar` query parameter (`readSignals()`) so each dropdown keeps its **current selection** (`selected` attribute on the matching option) and is not reset by a refresh.
+6. **One `POST` route per agent** — reads the form values from the request signals, validates that required values are present (replying with a Datastar fragment telling the user what is missing), otherwise replies with an "agent started" fragment and calls the agent's `run*` function **in the background** (not awaited), logging success/failure to the server console.
 
 ## Agent inputs
 
@@ -49,13 +51,19 @@ Each `<select>` has the same id as the Datastar patch selector, and its `<option
 
 ### Reading body fields
 
-`readField(body, keys)` returns the first non-empty trimmed string among the given keys. Because Datastar sends **all** signals defined on the page in one JSON body, each route also accepts the generic `prUrl` / `command` / `issueUrl` keys (the form's own per-form signal names take precedence). This keeps the endpoints usable from a plain `curl` / programmatic call as well as from the forms.
+`readField(signals, keys)` returns the first non-empty trimmed string among the given keys. Because Datastar sends **all** signals defined on the page in one JSON body, each route also accepts the generic `prUrl` / `command` / `issueUrl` keys (the form's own per-form signal names take precedence). This keeps the endpoints usable from a plain `curl` / programmatic call as well as from the forms.
 
 Note: signal keys written with hyphens in HTML (`data-signals:pr-agent-url`) become camelCase signals (`$prAgentUrl`) in Datastar, which is why the routes read camelCase keys.
 
 ## Datastar response format
 
-`patchElementsEvent(selector, html)` (in `html.ts`) builds a `datastar-patch-elements` event with `selector`, `mode inner`, and an `elements` line. The `html` argument must be a single line. `escapeHtml()` escapes `&`, `<`, `>`, `"` and collapses newlines into spaces before values are interpolated into HTML. `sendFragment()` wraps that builder and `sendEvents()` sends several events at once (`GET /open-prs`).
+All Datastar communication goes through the **official SDK** (`@starfederation/datastar-sdk`, imported as `@starfederation/datastar-sdk/node`), wrapped by `src/agents/web-server/datastar.ts` — do not hand-build `event: datastar-patch-elements` SSE strings.
+
+- `streamElementPatches(req, res, patches)` calls `ServerSentEventGenerator.stream(req, res, …)` and emits one `stream.patchElements(elements, { selector, mode: 'inner' })` per `{ selector, elements }` patch. The SDK sets the `text/event-stream` headers, writes the SSE frames, and closes the response when the callback returns.
+- `readSignals(req)` calls `ServerSentEventGenerator.readSignals(req)` and returns the signals (or `{}` when absent/unparseable). The SDK reads the `datastar` query parameter for `GET`/`DELETE` and the raw JSON body for other methods — which is why `express.json()` is **not** mounted.
+- `renderPrOptionsPatches()` (in `open-prs.ts`) returns the patches for `GET /open-prs`; `sendFragment()` in `index.ts` wraps a single patch.
+
+Each patch's `elements` HTML must be a single line. `escapeHtml()` (in `html.ts`) escapes `&`, `<`, `>`, `"` and collapses newlines into spaces before values are interpolated into HTML.
 
 ## What it changes
 
@@ -66,6 +74,7 @@ Note: signal keys written with hyphens in HTML (`data-signals:pr-agent-url`) bec
 ## Dependencies
 
 - `express` — HTTP server and routing
+- `@starfederation/datastar-sdk` — the official Datastar server SDK (SSE element patches and client signal parsing), used via `datastar.ts`
 - `../../github.ts` — `listOpenPullRequests(owner, repo)` (GitHub REST API, needs `GITHUB_TOKEN`)
 - `../research/research.ts` — `runResearchAgent`
 - `../agents-update/agents-update.ts` — `runAgentsUpdateAgent`
@@ -84,5 +93,5 @@ Note: signal keys written with hyphens in HTML (`data-signals:pr-agent-url`) bec
 - The open-PR list is polled on the **server** (every 60 s) and additionally re-requested by the browser every 60 s via `data-on-interval`; the `GET /open-prs` handler only refetches when the cache is older than the interval or empty, so GitHub is hit at most once per minute no matter how many tabs are open.
 - Only open PRs of `andrzejressel/ai-factory-ts` are listed (`REPOSITORY_OWNER` / `REPOSITORY_NAME` in `open-prs.ts` — the same repo the agents work on, see `src/config.ts`). Closed/merged PRs drop out of the dropdown on the next refresh.
 - There are no dedicated npm scripts for this server; start it with the IDE run configuration (`.run/Web server.run.xml`) or directly from the repo root with `node src/agents/web-server/index.ts` (Node runs the TypeScript sources directly — no build step needed) plus the required env vars (e.g. `--env-file=.env`).
-- Unit tests for the polling/cache and dropdown rendering run as part of `npm test` (`open-prs.test.ts`).
+- Unit tests for the polling/cache, dropdown rendering, and SDK wrapper run as part of `npm test` (`open-prs.test.ts`, `datastar.test.ts`).
 - Follow the root `AGENTS.md` conventions; this server is a thin UI wrapper around the agents.

@@ -1,5 +1,6 @@
 import { listOpenPullRequests, type OpenPullRequest } from '../../github.ts';
-import { escapeHtml, patchElementsEvent } from './html.ts';
+import type { ElementsPatch } from './datastar.ts';
+import { escapeHtml } from './html.ts';
 
 /** How often the list of open pull requests is refreshed from GitHub. */
 export const OPEN_PRS_REFRESH_INTERVAL_MS = 60_000;
@@ -192,41 +193,20 @@ export function renderPrSelect(dropdown: PrDropdown, pullRequests: OpenPullReque
 }
 
 /**
- * Builds the Datastar events that replace every PR dropdown's options with the given
- * open pull requests, preserving the selection held in `signals`.
+ * Builds the Datastar element patches that replace every PR dropdown's options with
+ * the given open pull requests, preserving the selection held in `signals`.
  */
-export function renderPrOptionsEvents(
+export function renderPrOptionsPatches(
   pullRequests: OpenPullRequest[],
   signals: Record<string, unknown> = {},
   dropdowns: PrDropdown[] = PR_DROPDOWNS
-): string {
-  return dropdowns
-    .map((dropdown) =>
-      patchElementsEvent(
-        `#${dropdown.id}`,
-        renderPrOptions(
-          pullRequests,
-          dropdown.placeholder,
-          String(signals[dropdown.signal] ?? '').trim()
-        )
-      )
-    )
-    .join('');
-}
-
-/**
- * Reads the signals Datastar sends along with a `GET` request. They arrive as a JSON
- * object in the `datastar` query parameter. Returns `{}` when absent or malformed.
- */
-export function readDatastarSignals(query: unknown): Record<string, unknown> {
-  const raw = (query as Record<string, unknown> | undefined)?.['datastar'];
-  if (typeof raw !== 'string' || !raw.trim()) return {};
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : {};
-  } catch {
-    return {};
-  }
+): ElementsPatch[] {
+  return dropdowns.map((dropdown) => ({
+    selector: `#${dropdown.id}`,
+    elements: renderPrOptions(
+      pullRequests,
+      dropdown.placeholder,
+      String(signals[dropdown.signal] ?? '').trim()
+    ),
+  }));
 }

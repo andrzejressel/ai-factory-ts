@@ -57,7 +57,7 @@ This is a TypeScript project (`ai-factory-ts`) that provides a Docker-based sand
 
 Network access from the sandboxes is whitelisted in `config.yaml` via the `sandbox.networkUrls` list (`host:port` entries). Any domain a sandbox needs to reach must be added there — currently `docs.langchain.com:443`, `api.commandcode.ai:443`, `data-star.dev:443`. The list is loaded by `getSandboxNetworkUrls()` in `src/config.ts` and passed to the Docker sandbox as its network access policy.
 
-**Do not add arbitrary domains to `sandbox.networkUrls`.** Agents only get GitHub access plus the whitelisted hosts; everything else (npm CDNs, jsDelivr, raw file hosts, etc.) is blocked by design.
+Sandboxes can only reach the whitelisted domains listed above. If you see an `Approval required for ...` message in the response body, that means the URL is not whitelisted — rethink how to obtain that data (e.g. use the provided docs or add an npm dependency) instead of retrying the download.
 
 ### Datastar
 

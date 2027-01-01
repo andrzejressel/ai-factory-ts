@@ -24,7 +24,7 @@ The **PR Fix Failed Actions Agent** (`runPrFixFailedActions`) analyzes failed Gi
 11. **Checks out the PR's head branch** at the head SHA (with fallback to plain checkout if the initial checkout/pull fails).
 12. **Installs dependencies** by running `npm ci` inside the sandbox.
 13. **Creates a deep agent** (`createDeepAgent`) with:
-    - LLM: `nvidia/nemotron-3.5-super-vl-120b-a12b` via NVIDIA API (`NVIDIA_API_KEY` env var required).
+    - LLM: `deepseek/deepseek-v4.1-flash` via CommandCode API (`COMMANDCODE_API_KEY` env var required).
     - System prompt: `fixFailedActionsInstructions` — steers the agent to analyze failed CI logs and fix the code so the checks pass.
     - Memory: `AGENTS.md` from the target directory.
     - Backend: the Docker sandbox.
@@ -40,7 +40,7 @@ The **PR Fix Failed Actions Agent** (`runPrFixFailedActions`) analyzes failed Gi
 - Modifies files in the PR's head branch to fix failures identified in the GitHub Actions logs.
 - Runs `npm run format` (Prettier) to format all changed files.
 - Commits all staged changes and pushes directly to the PR's head branch on `origin`.
-- Requires `NVIDIA_API_KEY` environment variable (LLM) and `GITHUB_TOKEN` (GitHub API access via Octokit for fetching PR details, workflow runs, jobs, and logs).
+- Requires `COMMANDCODE_API_KEY` environment variable (LLM) and `GITHUB_TOKEN` (GitHub API access via Octokit for fetching PR details, workflow runs, jobs, and logs).
 
 ## Dependencies
 
@@ -57,7 +57,7 @@ The **PR Fix Failed Actions Agent** (`runPrFixFailedActions`) analyzes failed Gi
 - `src/observability.ts` — `traceAgent`
 - `src/config.ts` — `getSandboxKit`
 - `src/llm.ts` — `createSharedModel`
-- Environment variables: `NVIDIA_API_KEY`, `GITHUB_TOKEN`
+- Environment variables: `COMMANDCODE_API_KEY`, `GITHUB_TOKEN`
 
 ## Notes
 

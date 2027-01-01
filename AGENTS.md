@@ -58,7 +58,7 @@ This is a TypeScript project (`ai-factory-ts`) that provides a Docker-based sand
 
 ## Sandbox Network Whitelisting
 
-Network access from the sandboxes is whitelisted in `config.yaml` via the `sandbox.networkUrls` list (`host:port` entries). Any domain a sandbox needs to reach must be added there — currently `docs.langchain.com:443`, `build.nvidia.com:443`, `data-star.dev:443`. The list is loaded by `getSandboxNetworkUrls()` in `src/config.ts` and passed to the Docker sandbox as its network access policy.
+Network access from the sandboxes is whitelisted in `config.yaml` via the `sandbox.networkUrls` list (`host:port` entries). Any domain a sandbox needs to reach must be added there — currently `docs.langchain.com:443`, `api.commandcode.ai:443`, `data-star.dev:443`. The list is loaded by `getSandboxNetworkUrls()` in `src/config.ts` and passed to the Docker sandbox as its network access policy.
 
 ## LangGraph PostgreSQL Checkpointer
 
@@ -301,7 +301,7 @@ See `src/langgraph-postgres-checkpointer.ts` for full details on the checkpointe
 ## Notes
 
 - Entry points are run directly as `.ts` files with Node's built-in type stripping (e.g. `node src/database/migrate.ts`, and the `.run/*.run.xml` configs). Node's strip-only mode does **not** support TypeScript syntax that needs code generation — notably **parameter properties** (`constructor(private readonly pool: Pool) {}`), `enum`, and `namespace`. Use explicit field declarations instead. Run `node <file>.ts` on new entry points to confirm they load. Also note that `rewriteRelativeImportExtensions` + `allowImportingTsExtensions` mean relative imports must include the `.ts` extension.
-- All agents require `NVIDIA_API_KEY` environment variable (for the shared ChatOpenAI model via `src/llm.ts`) and `GITHUB_TOKEN` (for GitHub API access via Octokit in `src/github.ts`).
+- All agents require `COMMANDCODE_API_KEY` environment variable (for the shared ChatOpenAI model via `src/llm.ts`) and `GITHUB_TOKEN` (for GitHub API access via Octokit in `src/github.ts`).
 - `src/git.test.ts` is a unit test that `npm test` will pick up and run; the only integration test file (`src/docker-sandbox-sandbox.int.test.ts`) is excluded by `vitest.config.ts`.
 - LangSmith observability is implemented in `src/observability.ts`. The `traceable` function comes from `langsmith/traceable` (the `langsmith` package is a transitive dependency of `@langchain/core`). New agents must be wrapped with `traceAgent`. Set `LANGCHAIN_API_KEY` (or `LANGSMITH_API_KEY`) and `LANGCHAIN_TRACING_V2=true` environment variables directly to enable tracing.
 - All agent entry points (`src/agents/research/index.ts`, `src/agents/agents-update/index.ts`, `src/agents/pr-agent/index.ts`, `src/agents/pr-merge-main/index.ts`, `src/agents/pr-fix-failed-actions/index.ts`, `src/agents/pr-review/index.ts`) run `npm ci` (via the shared `installDependencies` helper in `src/utils.ts`) after cloning/pulling the repository to ensure dependencies are installed before the agent runs.

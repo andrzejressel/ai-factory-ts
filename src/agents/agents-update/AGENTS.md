@@ -14,7 +14,7 @@ The **AGENTS.md Update Agent** is a headless coding agent that reviews the codeb
 2. **Creates a Docker sandbox** using `DockerSandboxSandbox.create()` with a sandbox kit from `config.yaml`.
 3. **Clones the repository** (`https://github.com/andrzejressel/ai-factory-ts.git`) into `/home/agent/workspace/code` inside the sandbox.
 4. **Creates a deep agent** (`createDeepAgent`) with:
-   - LLM: `nvidia/nemotron-3.5-super-vl-120b-a12b` via NVIDIA API (`NVIDIA_API_KEY` env var required).
+   - LLM: `deepseek/deepseek-v4.1-flash` via CommandCode API (`COMMANDCODE_API_KEY` env var required).
    - System prompt: `researchInstructions` — steers the agent as a headless coding agent in a sandboxed environment.
    - Memory: `AGENTS.md` from the root and nested `AGENTS.md` files under `src/agents/*/`.
    - Backend: the Docker sandbox.
@@ -39,7 +39,7 @@ The **AGENTS.md Update Agent** is a headless coding agent that reviews the codeb
 - Modifies `AGENTS.md` files (root at repository root and nested under `src/agents/*/`) to reflect the current state of the codebase.
 - Commits all staged changes to a new branch and pushes to `origin`.
 - Opens a GitHub pull request from the new branch against `main`.
-- Requires `NVIDIA_API_KEY` environment variable (LLM) and `GITHUB_TOKEN` (for creating the PR via Octokit).
+- Requires `COMMANDCODE_API_KEY` environment variable (LLM) and `GITHUB_TOKEN` (for creating the PR via Octokit).
 
 ## Dependencies
 
@@ -55,7 +55,7 @@ The **AGENTS.md Update Agent** is a headless coding agent that reviews the codeb
 - `src/observability.ts` — `traceAgent`
 - `src/config.ts` — `getSandboxKit`
 - `src/llm.ts` — `createSharedModel`
-- Environment variables: `NVIDIA_API_KEY`, `GITHUB_TOKEN`
+- Environment variables: `COMMANDCODE_API_KEY`, `GITHUB_TOKEN`
 
 ## Notes
 

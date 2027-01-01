@@ -12,7 +12,7 @@ A small **Express** web server that exposes a browser UI for **all** agents in t
 
 1. **Starts an Express app** (`express.json()` middleware) listening on `PORT` (`process.env.PORT`, default `3000`). Logs `Server running at http://localhost:<PORT>/`.
 2. **Registers error handling** on the HTTP server — on error, logs it and exits with code `1`.
-3. **`GET /`** — serves a single HTML page that loads the Datastar script from CDN and contains one form per agent (see the table below), each with its own status container (`#<agent>-status`) that receives the SSE status fragment.
+3. **`GET /`** — serves a single HTML page that loads the Datastar script from jsDelivr **in the browser** (the sandbox never fetches it) and contains one form per agent (see the table below), each with its own status container (`#<agent>-status`) that receives the SSE status fragment.
 4. **One `POST` route per agent** — reads the form values from the JSON body, validates that required values are present (replying with a Datastar fragment telling the user what is missing), otherwise replies with an "agent started" fragment and calls the agent's `run*` function **in the background** (not awaited), logging success/failure to the server console.
 
 ## Agent inputs
@@ -55,6 +55,13 @@ Note: signal keys written with hyphens in HTML (`data-signals:pr-agent-url`) bec
 - Datastar (loaded client-side from `https://cdn.jsdelivr.net/gh/starfederation/datastar@v1.0.5/...`) — the page is served by this server, and `data-star.dev:443` is whitelisted in `config.yaml` for sandboxes
 - Environment variables: `PORT` (optional, default `3000`); the agents themselves require `COMMANDCODE_API_KEY` and `GITHUB_TOKEN` (plus `POSTGRES_CONNECTION_STRING` for checkpointers)
 - Run configuration: `.run/Web server.run.xml` (runs `agents/web-server/index.ts` from `src/` with `--env-file=$ProjectFileDir$/.env`)
+
+### Getting Datastar inside a sandbox
+
+Sandbox network access is whitelisted (see `config.yaml` and the root `AGENTS.md` "Sandbox Network Whitelisting" section), and `cdn.jsdelivr.net` is **not** on the whitelist — do **not** try to download `datastar.js` from jsDelivr inside a sandbox. Instead:
+
+- Use GitHub, which sandboxes can access: the Datastar repo is `https://github.com/starfederation/datastar` (tag `v1.0.5`), with the bundle at `https://raw.githubusercontent.com/starfederation/datastar/v1.0.5/bundles/datastar.js` (or `git clone --branch v1.0.5 https://github.com/starfederation/datastar.git`).
+- Read the Datastar docs at `https://data-star.dev/docs.md` (linked from the root `AGENTS.md` agent directory table).
 
 ## Notes
 

@@ -57,6 +57,8 @@ This is a TypeScript project (`ai-factory-ts`) that provides a Docker-based sand
 
 Network access from the sandboxes is whitelisted in `config.yaml` via the `sandbox.networkUrls` list (`host:port` entries). Any domain a sandbox needs to reach must be added there — currently `docs.langchain.com:443`, `api.commandcode.ai:443`, `data-star.dev:443`. The list is loaded by `getSandboxNetworkUrls()` in `src/config.ts` and passed to the Docker sandbox as its network access policy.
 
+GitHub (`github.com` and `raw.githubusercontent.com`) is reachable from sandboxes (agents clone repositories and push from inside them), so prefer fetching files/dependencies from GitHub — e.g. via `getFileFromRepo()` in `src/github.ts` or `raw.githubusercontent.com` — instead of adding arbitrary CDN domains (such as `cdn.jsdelivr.net`) to the whitelist.
+
 ## LangGraph PostgreSQL Checkpointer
 
 To use PostgreSQL as a LangGraph checkpointer for state persistence across agent runs:

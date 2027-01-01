@@ -6,6 +6,12 @@ import { runPrMergeMain } from '../pr-merge-main/pr-merge-main.ts';
 import { runPrFixFailedActions } from '../pr-fix-failed-actions/pr-fix-failed-actions.ts';
 import { runPrReviewAgent } from '../pr-review/pr-review.ts';
 import { runIssueRefinerAgent } from '../issue-refiner/issue-refiner.ts';
+import {
+  renderAgentSelectionHtml,
+  runSelectedAgent,
+  selectAgent,
+  type AgentSelection,
+} from '../meta-agent/meta-agent.ts';
 import { runMigrations } from '../../database/run-migrations.ts';
 import { escapeHtml, patchElementsEvent } from './html.ts';
 import {
@@ -88,6 +94,54 @@ function runInBackground(
       console.error(`${agentName} failed:`, error);
     });
 }
+
+/**
+ * Meta agent route: asks the LLM which agent should handle the prompt, reports the
+ * selection (agent + arguments) to the browser, then runs that agent in the
+ * background.
+ */
+app.post('/meta-agent', (req, res) => {
+  const prompt = readField(req.body, ['metaAgentPrompt']);
+
+  if (rejectIfEmpty(res, '#meta-agent-status', prompt, 'Please enter a prompt first.')) return;
+
+  const startedAt = Date.now();
+
+  void (async () => {
+    let selection: AgentSelection;
+    try {
+      selection = await selectAgent(prompt);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error('Meta agent failed to select an agent:', error);
+      sendFragment(
+        res,
+        '#meta-agent-status',
+        `<p>Meta agent could not select an agent: ${escapeHtml(message)}</p>`
+      );
+      return;
+    }
+
+    sendFragment(
+      res,
+      '#meta-agent-status',
+      `${renderAgentSelectionHtml(selection)}<p>${escapeHtml(selection.title)} started. Progress is logged on the server console.</p>`
+    );
+
+    console.log(
+      `Meta agent selected ${selection.agent} after ${Date.now() - startedAt} ms:`,
+      JSON.stringify(selection.arguments)
+    );
+
+    runSelectedAgent(selection)
+      .then(() => {
+        console.log(`${selection.title} finished successfully.`);
+      })
+      .catch((error) => {
+        console.error(`${selection.title} failed:`, error);
+      });
+  })();
+});
 
 app.post('/research', (req, res) => {
   const prompt = readField(req.body, ['prompt']);
@@ -178,6 +232,14 @@ app.get('/', async (_req, res) => {
 </head>
 <body data-on-interval__duration.${OPEN_PRS_REFRESH_INTERVAL_MS / 1000}s.leading="@get('/open-prs')">
   <h1>Datastar Demo</h1>
+
+  <h2>Meta agent</h2>
+  <form data-on:submit="@post('/meta-agent')">
+    <textarea data-signals:meta-agent-prompt="''" data-bind:meta-agent-prompt rows="6" cols="60" placeholder="Describe what you want to do — the meta agent picks the right agent"></textarea>
+    <br />
+    <button type="submit">Send</button>
+  </form>
+  <div id="meta-agent-status"></div>
 
   <h2>Research agent</h2>
   <form data-on:submit="@post('/research')">

@@ -22,11 +22,13 @@ The PR-related forms show a **dropdown of the repository's open pull requests**,
 5. **`GET /`** — serves a single HTML page that loads the Datastar script from CDN and contains one form per agent (see the table below), each with its own status container (`#<agent>-status`) that receives the SSE status fragment. The PR forms contain a `<select>` whose options are rendered server-side from the cached open PR list (`renderPrSelect()`). The `<body>` carries `data-on-interval__duration.60s.leading="@get('/open-prs')"`, so the browser re-requests the options every minute.
 6. **`GET /open-prs`** — returns one `datastar-patch-elements` event per PR dropdown (`selector #<select-id>`, `mode inner`), replacing the `<option>` list with the current open PRs. It reads the page signals Datastar sends in the `datastar` query parameter (`readDatastarSignals()`) so each dropdown keeps its **current selection** (`selected` attribute on the matching option) and is not reset by a refresh.
 7. **One `POST` route per agent** — reads the form values from the JSON body, validates that required values are present (replying with a Datastar fragment telling the user what is missing), otherwise replies with an "agent started" fragment and calls the agent's `run*` function **in the background** (not awaited), logging success/failure to the server console.
+8. **`POST /meta-agent`** — the **meta agent** route. Unlike the other routes it does not call an agent directly: it first `await`s `selectAgent(prompt)` (see `src/agents/meta-agent/`) which asks the LLM which agent should handle the prompt and with which arguments. The response fragment then shows **which agent was selected and with which arguments** (`renderAgentSelectionHtml(selection)`), followed by the "started" line; the selected agent is then run in the background via `runSelectedAgent(selection)`. If the selection fails (no agent chosen, missing/malformed required argument) the fragment shows the error message instead and no agent is started.
 
 ## Agent inputs
 
 | Route                  | Agent                     | Form fields (signals)                   | Calls                        |
 | ---------------------- | ------------------------- | --------------------------------------- | ---------------------------- |
+| `POST /meta-agent`     | Meta agent (router)       | `metaAgentPrompt` (textarea)            | `selectAgent(prompt)` then `runSelectedAgent(selection)` |
 | `POST /research`       | Research agent            | `prompt` (textarea)                     | `runResearchAgent(prompt)`   |
 | `POST /agents-update`  | AGENTS.md update agent    | _(no input — button only)_              | `runAgentsUpdateAgent()`     |
 | `POST /pr-agent`       | PR agent                  | `prAgentUrl` (PR dropdown), `prAgentCommand` (textarea) | `runPrAgent(prUrl, command)` |
@@ -77,6 +79,7 @@ Note: signal keys written with hyphens in HTML (`data-signals:pr-agent-url`) bec
 - `../pr-fix-failed-actions/pr-fix-failed-actions.ts` — `runPrFixFailedActions`
 - `../pr-review/pr-review.ts` — `runPrReviewAgent`
 - `../issue-refiner/issue-refiner.ts` — `runIssueRefinerAgent`
+- `../meta-agent/meta-agent.ts` — `selectAgent`, `runSelectedAgent`, `renderAgentSelectionHtml` (the `POST /meta-agent` route)
 - Datastar (loaded client-side from `https://cdn.jsdelivr.net/gh/starfederation/datastar@v1.0.5/...`) — the page is served by this server, and `data-star.dev:443` is whitelisted in `config.yaml` for sandboxes. Note: if fetching `datastar.js` returns an `Approval required for ...` message in the body, the jsDelivr host is not whitelisted for sandboxes — use the provided docs at <https://data-star.dev/docs.md> instead (see the Sandbox Network Whitelisting section of the root `AGENTS.md`)
 - Environment variables: `PORT` (optional, default `3000`); the agents themselves require `COMMANDCODE_API_KEY` and `GITHUB_TOKEN` (plus `POSTGRES_CONNECTION_STRING` for checkpointers). `GITHUB_TOKEN` is also needed for the open-PR list; without it the dropdowns just show the placeholder and the failure is logged.
 - Run configuration: `.run/Web server.run.xml` (runs `agents/web-server/index.ts` from `src/` with `--env-file=$ProjectFileDir$/.env`)

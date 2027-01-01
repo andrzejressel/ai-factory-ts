@@ -10,7 +10,14 @@ import { getPrDiff } from '../../git.ts';
 import { traceAgent } from '../../observability.ts';
 import { getSandboxKit, getSandboxNetworkUrls } from '../../config.ts';
 import { createPostgresCheckpointer } from '../../langgraph-postgres-checkpointer.ts';
+import { runPrAgent } from '../pr-agent/pr-agent.ts';
 import * as z from 'zod';
+
+/** Maximum number of review → fix loops before giving up. */
+const MAX_REVIEW_LOOPS = 5;
+
+/** Severities that block a "passing" review (low severity is filtered out). */
+const BLOCKING_SEVERITIES = new Set(['medium', 'high', 'critical']);
 
 // Zod schema for structured review output
 const reviewCommentsSchema = z.object({
@@ -147,16 +154,51 @@ async function extractStructuredReview(
 }
 
 /**
- * Runs the PR review agent workflow:
+ * Builds a command string for pr-agent from the list of review comments,
+ * filtering out low severity issues.
+ */
+function buildFixCommand(reviewComments: ReviewComment[]): string {
+  const blockingComments = reviewComments.filter((c) => BLOCKING_SEVERITIES.has(c.severity));
+
+  if (blockingComments.length === 0) {
+    return '';
+  }
+
+  const lines = blockingComments.map((c) => `- ${c.file}:${c.line} [${c.severity}] ${c.comment}`);
+
+  return [
+    'Please fix the following code review issues found in the pull request:',
+    '',
+    ...lines,
+    '',
+    'Make the necessary code changes to resolve each issue. After fixing,',
+    'ensure the code is formatted correctly and all tests pass.',
+  ].join('\n');
+}
+
+/**
+ * Filters out low severity issues, returning only medium/high/critical comments.
+ */
+function filterBlockingIssues(reviewComments: ReviewComment[]): ReviewComment[] {
+  return reviewComments.filter((c) => BLOCKING_SEVERITIES.has(c.severity));
+}
+
+/**
+ * Runs the PR review agent workflow with a fix loop:
  *  1. Parses the PR URL to get owner, repo, and pull number.
  *  2. Queries the GitHub API for the PR's head branch and head repository.
  *  3. Clones the head repository into the sandbox.
  *  4. Checks out and pulls the PR's head branch.
  *  5. Runs a deep agent to perform the code review analysis (natural language).
  *  6. Runs an extractor agent to convert the analysis to structured output.
- *  7. Prints the structured review to console.
+ *  7. Filters out low severity issues.
+ *  8. If blocking issues remain, invokes pr-agent with the findings to fix them,
+ *     then loops back to re-review.
+ *  9. Repeats until no blocking issues remain or max loops reached.
+ *  10. Prints the final structured review to console.
  *
  * @param prUrl - GitHub pull request URL (e.g. https://github.com/owner/repo/pull/123)
+ * @returns The final list of review comments (blocking issues only, after fixes).
  */
 export async function runPrReviewAgent(prUrl: string): Promise<ReviewComment[]> {
   console.log('=== PR Review Agent Workflow ===');
@@ -262,27 +304,36 @@ export async function runPrReviewAgent(prUrl: string): Promise<ReviewComment[]> 
       // No responseFormat - we want natural language output
     });
 
-    console.log('Invoking review agent for code review analysis...');
+    // Review → fix loop
+    let allReviewComments: ReviewComment[] = [];
+    let blockingComments: ReviewComment[] = [];
+    let loopCount = 0;
 
-    // Build the agent input with PR diff and description as context
-    const agentContext = [
-      `## Pull Request Context`,
-      ``,
-      `**PR URL:** ${prUrl}`,
-      `**Head Branch:** ${headBranch}`,
-      `**Base Branch:** ${pr.base.ref}`,
-      ``,
-      `### PR Description`,
-      ``,
-      prDescription,
-      ``,
-      `### PR Diff (base..head)`,
-      ``,
-      prDiff || '(no diff)',
-      ``,
-      `### Task`,
-      ``,
-      `Perform a thorough code review of this pull request. Analyze the changes for:
+    do {
+      loopCount++;
+      console.log(`\n=== Review Loop ${loopCount}/${MAX_REVIEW_LOOPS} ===`);
+
+      console.log('Invoking review agent for code review analysis...');
+
+      // Build the agent input with PR diff and description as context
+      const agentContext = [
+        `## Pull Request Context`,
+        ``,
+        `**PR URL:** ${prUrl}`,
+        `**Head Branch:** ${headBranch}`,
+        `**Base Branch:** ${pr.base.ref}`,
+        ``,
+        `### PR Description`,
+        ``,
+        prDescription,
+        ``,
+        `### PR Diff (base..head)`,
+        ``,
+        prDiff || '(no diff)',
+        ``,
+        `### Task`,
+        ``,
+        `Perform a thorough code review of this pull request. Analyze the changes for:
 - Bugs and logic errors
 - Security vulnerabilities
 - Performance issues
@@ -291,45 +342,110 @@ export async function runPrReviewAgent(prUrl: string): Promise<ReviewComment[]> 
 - Style and consistency issues
 
 Output your findings as a detailed natural language analysis in your FINAL message. Include all findings with file paths, line numbers, comments, and severity levels.`,
-    ].join('\n');
+      ].join('\n');
 
-    const tracedReviewInvoke = await traceAgent<
-      { messages: { role: string; content: string }[] },
-      { messages?: unknown[] }
-    >('deepAgentPrReview', async (args) =>
-      reviewAgent.invoke(args, { configurable: { thread_id: uuidv7() } })
-    );
+      const tracedReviewInvoke = await traceAgent<
+        { messages: { role: string; content: string }[] },
+        { messages?: unknown[] }
+      >('deepAgentPrReview', async (args) =>
+        reviewAgent.invoke(args, { configurable: { thread_id: uuidv7() } })
+      );
 
-    const reviewResult = await tracedReviewInvoke({
-      messages: [
-        {
-          role: 'user',
-          content: agentContext,
-        },
-      ],
-    });
+      const reviewResult = await tracedReviewInvoke({
+        messages: [
+          {
+            role: 'user',
+            content: agentContext,
+          },
+        ],
+      });
 
-    // Get the last message content from the review agent
-    const lastMessage = reviewResult.messages?.[reviewResult.messages.length - 1] as
-      { content?: string } | undefined;
-    const reviewAnalysis = lastMessage?.content ?? '';
+      // Get the last message content from the review agent
+      const lastMessage = reviewResult.messages?.[reviewResult.messages.length - 1] as
+        { content?: string } | undefined;
+      const reviewAnalysis = lastMessage?.content ?? '';
 
-    if (!reviewAnalysis) {
-      console.error('Messages from review agent:', reviewResult.messages);
-      throw new Error('Review agent did not produce any output.');
-    }
+      if (!reviewAnalysis) {
+        console.error('Messages from review agent:', reviewResult.messages);
+        throw new Error('Review agent did not produce any output.');
+      }
 
-    console.log('Review analysis generated. Now extracting structured comments...');
+      console.log('Review analysis generated. Now extracting structured comments...');
 
-    // 6. Run the extractor agent to convert to structured output
-    const reviewComments = await extractStructuredReview(llmWithCustomURL, reviewAnalysis);
+      // 6. Run the extractor agent to convert to structured output
+      const reviewComments = await extractStructuredReview(llmWithCustomURL, reviewAnalysis);
+      allReviewComments = reviewComments;
 
-    // Print the structured review to console
-    console.log('\n=== PR REVIEW RESULTS ===');
-    console.log(JSON.stringify(reviewComments, null, 2));
+      // 7. Filter out low severity issues
+      blockingComments = filterBlockingIssues(reviewComments);
+
+      const lowCount = reviewComments.length - blockingComments.length;
+      console.log(
+        `Review found ${reviewComments.length} issue(s): ${blockingComments.length} blocking (medium/high/critical), ${lowCount} low severity (filtered out).`
+      );
+
+      if (blockingComments.length === 0) {
+        console.log('✅ No blocking issues found. Review passes!');
+        break;
+      }
+
+      if (loopCount >= MAX_REVIEW_LOOPS) {
+        console.warn(
+          `⚠️  Reached maximum review loops (${MAX_REVIEW_LOOPS}). ${blockingComments.length} blocking issue(s) remain.`
+        );
+        break;
+      }
+
+      // 8. Invoke pr-agent to fix the blocking issues
+      const fixCommand = buildFixCommand(blockingComments);
+      console.log(
+        `\n=== Invoking PR Agent to fix ${blockingComments.length} blocking issue(s) ===`
+      );
+      await runPrAgent(prUrl, fixCommand);
+
+      console.log(
+        'PR agent fixes applied. Re-cloning and re-checking out branch for next review loop...'
+      );
+
+      // Re-clone and re-checkout to get the latest state after pr-agent pushed fixes
+      await cloneRepository(sandbox, cloneUrl, targetDir);
+      console.log('Repository re-cloned successfully.');
+
+      const reCheckoutResponse = await sandbox.execute(
+        `cd ${targetDir} && git checkout -b ${shQuote(headBranch)} ${shQuote(headSha)} && git pull origin ${shQuote(headBranch)}`
+      );
+      if (reCheckoutResponse.exitCode !== 0) {
+        console.log(
+          `Direct checkout/pull failed, trying plain checkout. Output: ${reCheckoutResponse.output}`
+        );
+        const reCheckoutFallback = await sandbox.execute(
+          `cd ${targetDir} && git checkout ${shQuote(headBranch)}`
+        );
+        if (reCheckoutFallback.exitCode !== 0) {
+          throw new Error(
+            `Failed to checkout branch ${headBranch}. Exit code: ${reCheckoutFallback.exitCode}. Output: ${reCheckoutFallback.output}`
+          );
+        }
+        const rePullResponse = await sandbox.execute(
+          `cd ${targetDir} && git pull origin ${shQuote(headBranch)}`
+        );
+        if (rePullResponse.exitCode !== 0) {
+          console.warn(
+            `Warning: git pull failed (exit code ${rePullResponse.exitCode}). Continuing with current state. Output: ${rePullResponse.output}`
+          );
+        }
+      }
+      console.log(`Re-checked out branch ${headBranch}.`);
+
+      await installDependencies(sandbox, targetDir);
+    } while (true);
+
+    // Print the final structured review to console
+    console.log('\n=== FINAL PR REVIEW RESULTS ===');
+    console.log(JSON.stringify(blockingComments, null, 2));
     console.log('=== END PR REVIEW ===\n');
 
-    return reviewComments;
+    return blockingComments;
   } catch (error) {
     console.error('=== PR REVIEW AGENT WORKFLOW FAILED ===');
     console.error(error);

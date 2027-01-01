@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { ExecuteResponse } from 'deepagents';
-import { getGitDiff, type GitSandbox } from './git.ts';
+import { getGitDiff, getGitDiffOrEmpty, type GitSandbox } from './git.ts';
 
 function makeSandbox(executeImpl: (command: string) => Promise<ExecuteResponse>): GitSandbox {
   return {
@@ -86,5 +86,45 @@ describe('getGitDiff', () => {
 
     expect(result).toContain('new-file.txt');
     expect(result).toContain('new file mode');
+  });
+});
+
+describe('getGitDiffOrEmpty', () => {
+  it('returns an empty string instead of throwing when there are no changes', async () => {
+    const sandbox = makeSandbox(async () => ({ exitCode: 0, output: '', truncated: false }));
+
+    const result = await getGitDiffOrEmpty(sandbox, '/home/agent/workspace/code');
+
+    expect(result).toBe('');
+  });
+
+  it('returns the staged diff when there are changes', async () => {
+    const sandbox = makeSandbox(async (command) => {
+      if (command.includes('git diff --cached')) {
+        return {
+          exitCode: 0,
+          output: 'diff --git a/foo.ts b/foo.ts\n+changed\n',
+          truncated: false,
+        };
+      }
+      return { exitCode: 0, output: '', truncated: false };
+    });
+
+    const result = await getGitDiffOrEmpty(sandbox, '/home/agent/workspace/code');
+
+    expect(result).toContain('+changed');
+  });
+
+  it('still throws when staging fails', async () => {
+    const sandbox = makeSandbox(async (command) => {
+      if (command.includes('git add -A')) {
+        return { exitCode: 1, output: 'fatal: not a git repository', truncated: false };
+      }
+      return { exitCode: 0, output: '', truncated: false };
+    });
+
+    await expect(getGitDiffOrEmpty(sandbox, '/home/agent/workspace/code')).rejects.toThrow(
+      /Failed to stage changes with 'git add -A'/
+    );
   });
 });

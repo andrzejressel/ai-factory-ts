@@ -22,7 +22,7 @@ The **Research Agent** is a general-purpose headless coding agent that runs insi
    - Subagents: `createCodeResearcherSubagent(sandbox)` — a read-only `code-researcher` subagent (see below).
 6. **Invokes the agent** with the user-provided message, streaming updates and logging each chunk. Invocation is wrapped with `traceAgent('deepAgentResearch', ...)` for LangSmith observability.
 7. **Formats the code** by running `npm run format` inside the sandbox.
-8. **Computes the git diff** (stages all changes via `git add -A`, then `git diff --cached`).
+8. **Computes the git diff** (stages all changes via `git add -A`, then `git diff --cached`) using `getGitDiffOrEmpty`. If the diff is empty (typical when the request was a question and the agent answered in text), the run **does not fail**: the agent's last AI message is captured from the stream (`extractAiMessageTextFromChunk`), a summariser agent (`summariseNoChanges`, trace `researchNoChangesSummarizer`) turns it into a structured report, and `formatNoChangesReport` prints the findings, what went wrong, the data still needed from the user, and a ready-to-paste follow-up prompt. The workflow then returns without creating a branch or PR.
 9. **Generates commit information** (commit title, message, branch name) using the centralized `generateCommitInformationWithBranch` utility from `src/utils/generate-commit-info.ts`, which uses a structured LLM agent (`createAgent` with `toolStrategy` + zod schema), wrapped with `traceAgent('generateCommitInformationWithBranch', ...)`. Refuses to commit directly to `main` or `master` — this validation is now part of the utility's contract; callers do not need to check. The original user prompt is passed in and appended to the commit message under an `## Original Prompt` section (via `appendOriginalPrompt`), so the commit records the request that produced it.
 10. **Commits and pushes** the changes to a new branch on the remote.
 11. **Creates a pull request** on GitHub (`andrzejressel/ai-factory-ts`) whose title and body are generated from the full PR diff (base..head).
@@ -45,9 +45,10 @@ The **Research Agent** is a general-purpose headless coding agent that runs insi
 - `zod` — structured output schema
 - `inquirer` — interactive CLI prompt (editor prompt)
 - `src/docker-sandbox-sandbox.ts` — `DockerSandboxSandbox`
-- `src/git.ts` — `getGitDiff`
+- `src/git.ts` — `getGitDiffOrEmpty`
 - `src/github.ts` — `getFileFromRepo`
 - `src/utils.ts` — `shQuote`
+- `src/utils/no-changes-report.ts` — `extractAiMessageTextFromChunk`, `summariseNoChanges`, `formatNoChangesReport`
 - `src/observability.ts` — `traceAgent`
 - `src/config.ts` — `getSandboxKit`
 - `src/llm.ts` — `createSharedModel`
@@ -55,7 +56,8 @@ The **Research Agent** is a general-purpose headless coding agent that runs insi
 
 ## Notes
 
-- The agent is instrumented with LangSmith via `traceAgent` for both the deep agent stream and the commit-information generation.
+- The agent is instrumented with LangSmith via `traceAgent` for the deep agent stream, the commit-information generation, and the no-changes summariser (`researchNoChangesSummarizer`).
+- An empty git diff is not an error: the workflow prints a structured report of the agent's findings, what went wrong, the data needed from the user and a follow-up prompt, then returns without creating a branch or PR.
 - Runs `npm ci` after cloning to ensure dependencies are installed before the agent runs.
 - Integration tests (`*.int.test.ts`) are not relevant to this agent; they are host-only.
 

@@ -5,21 +5,35 @@ const PORT = Number(process.env.PORT) || 3000;
 
 const app = express();
 
-app.use(express.text({ type: '*/*' }));
+app.use(express.json());
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/[\r\n]+/g, ' ');
+}
+
+// `html` must be a single line
 function sendFragment(res: Response, selector: string, html: string): void {
   res.type('text/event-stream');
-  res.send(`data: ${JSON.stringify({ fragments: [{ selector, html }] })}\n\n`);
-  res.end();
+  res.send(
+    'event: datastar-patch-elements\n' +
+      `data: selector ${selector}\n` +
+      'data: mode inner\n' +
+      `data: elements ${html}\n\n`
+  );
 }
 
 app.post('/greet', (req, res) => {
-  const name = (req.body as string) || 'World';
-  sendFragment(res, '#greeting', `<h2>Hello, ${name}!</h2>`);
+  const name = String(req.body?.name || 'World');
+  sendFragment(res, '#greeting', `<h2>Hello, ${escapeHtml(name)}!</h2>`);
 });
 
 app.post('/research', (req, res) => {
-  const prompt = ((req.body as string) || '').trim();
+  const prompt = String(req.body?.prompt || '').trim();
 
   if (!prompt) {
     sendFragment(res, '#research-status', '<p>Please enter a prompt first.</p>');
@@ -51,22 +65,22 @@ app.get('/', (_req, res) => {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Datastar Demo</title>
-  <script src="https://cdn.jsdelivr.net/gh/starfederation/datastar@latest/bundles/datastar.js"></script>
+  <script type="module" src="https://cdn.jsdelivr.net/gh/starfederation/datastar@v1.0.5/bundles/datastar.js"></script>
 </head>
 <body>
   <h1>Datastar Demo</h1>
   <div id="greeting">
     <h2>Hello, World!</h2>
   </div>
-  <form>
-    <input type="text" data-signals="name:'World'" placeholder="Your name" />
-    <button type="button" data-on-click="@post('/greet', { body: $name })">Greet</button>
+  <form data-on:submit="@post('/greet')">
+    <input type="text" data-signals:name="'World'" data-bind:name placeholder="Your name" />
+    <button type="submit">Greet</button>
   </form>
   <h2>Research agent</h2>
-  <form data-signals="prompt:''">
-    <textarea data-bind="prompt" rows="6" cols="60" placeholder="What should the research agent do?"></textarea>
+  <form data-on:submit="@post('/research')">
+    <textarea data-signals:prompt="''" data-bind:prompt rows="6" cols="60" placeholder="What should the research agent do?"></textarea>
     <br />
-    <button type="button" data-on-click="@post('/research', { body: $prompt })">Send</button>
+    <button type="submit">Send</button>
   </form>
   <div id="research-status"></div>
 </body>

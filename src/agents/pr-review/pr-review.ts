@@ -19,6 +19,20 @@ const MAX_REVIEW_LOOPS = 5;
 /** Severities that block a "passing" review (low severity is filtered out). */
 const BLOCKING_SEVERITIES = new Set(['medium', 'high', 'critical']);
 
+/**
+ * Sanitizes a review comment's text so it can be safely embedded in a fix command
+ * string passed to `runPrAgent`. Removes/replaces newlines and other characters
+ * that could be used for prompt injection or command injection.
+ */
+function sanitizeCommentText(text: string): string {
+  return text
+    .replace(/\r\n/g, ' ')
+    .replace(/\n/g, ' ')
+    .replace(/\r/g, ' ')
+    .replace(/[`$(){};|&<>]/g, '')
+    .trim();
+}
+
 // Zod schema for structured review output
 const reviewCommentsSchema = z.object({
   commentReviews: z.array(
@@ -157,14 +171,16 @@ async function extractStructuredReview(
  * Builds a command string for pr-agent from the list of review comments,
  * filtering out low severity issues.
  */
-function buildFixCommand(reviewComments: ReviewComment[]): string {
+export function buildFixCommand(reviewComments: ReviewComment[]): string {
   const blockingComments = reviewComments.filter((c) => BLOCKING_SEVERITIES.has(c.severity));
 
   if (blockingComments.length === 0) {
     return '';
   }
 
-  const lines = blockingComments.map((c) => `- ${c.file}:${c.line} [${c.severity}] ${c.comment}`);
+  const lines = blockingComments.map(
+    (c) => `- ${c.file}:${c.line} [${c.severity}] ${sanitizeCommentText(c.comment)}`
+  );
 
   return [
     'Please fix the following code review issues found in the pull request:',
@@ -179,7 +195,7 @@ function buildFixCommand(reviewComments: ReviewComment[]): string {
 /**
  * Filters out low severity issues, returning only medium/high/critical comments.
  */
-function filterBlockingIssues(reviewComments: ReviewComment[]): ReviewComment[] {
+export function filterBlockingIssues(reviewComments: ReviewComment[]): ReviewComment[] {
   return reviewComments.filter((c) => BLOCKING_SEVERITIES.has(c.severity));
 }
 
@@ -198,7 +214,8 @@ function filterBlockingIssues(reviewComments: ReviewComment[]): ReviewComment[] 
  *  10. Prints the final structured review to console.
  *
  * @param prUrl - GitHub pull request URL (e.g. https://github.com/owner/repo/pull/123)
- * @returns The final list of review comments (blocking issues only, after fixes).
+ * @returns The final list of blocking review comments (medium/high/critical severity only,
+ * after fixes). Low severity issues are filtered out and not returned.
  */
 export async function runPrReviewAgent(prUrl: string): Promise<ReviewComment[]> {
   console.log('=== PR Review Agent Workflow ===');
@@ -308,6 +325,7 @@ export async function runPrReviewAgent(prUrl: string): Promise<ReviewComment[]> 
     let allReviewComments: ReviewComment[] = [];
     let blockingComments: ReviewComment[] = [];
     let loopCount = 0;
+    let previousBlockingCount: number | null = null;
 
     do {
       loopCount++;
@@ -401,7 +419,14 @@ Output your findings as a detailed natural language analysis in your FINAL messa
       console.log(
         `\n=== Invoking PR Agent to fix ${blockingComments.length} blocking issue(s) ===`
       );
-      await runPrAgent(prUrl, fixCommand);
+      try {
+        await runPrAgent(prUrl, fixCommand);
+      } catch (fixError) {
+        console.error(
+          `⚠️  PR Agent fix attempt failed in loop ${loopCount}: ${fixError instanceof Error ? fixError.message : String(fixError)}`
+        );
+        console.warn('Continuing to next review loop without pr-agent fixes.');
+      }
 
       console.log(
         'PR agent fixes applied. Re-cloning and re-checking out branch for next review loop...'
@@ -438,6 +463,15 @@ Output your findings as a detailed natural language analysis in your FINAL messa
       console.log(`Re-checked out branch ${headBranch}.`);
 
       await installDependencies(sandbox, targetDir);
+
+      // No-progress detection: if blocking count hasn't decreased, break early
+      if (previousBlockingCount !== null && blockingComments.length >= previousBlockingCount) {
+        console.warn(
+          `⚠️  No progress in review loop ${loopCount}: ${blockingComments.length} blocking issue(s) remain (same as previous loop). Breaking early.`
+        );
+        break;
+      }
+      previousBlockingCount = blockingComments.length;
     } while (true);
 
     // Print the final structured review to console

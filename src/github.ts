@@ -1,5 +1,16 @@
 import { Octokit } from 'octokit';
 
+/** Creates an authenticated Octokit client using the `GITHUB_TOKEN` environment variable. */
+function getOctokit(): Octokit {
+  return new Octokit({
+    auth:
+      process.env['GITHUB_TOKEN'] ||
+      (() => {
+        throw new Error('GITHUB_TOKEN environment variable is not set');
+      })(),
+  });
+}
+
 /**
  * Options for fetching a file from a GitHub repository.
  */
@@ -36,13 +47,7 @@ export interface GetFileOptions {
 export async function getFileFromRepo(options: GetFileOptions): Promise<string> {
   const { owner, repo, path, ref = 'main' } = options;
 
-  const octokit = new Octokit({
-    auth:
-      process.env['GITHUB_TOKEN'] ||
-      (() => {
-        throw new Error('GITHUB_TOKEN environment variable is not set');
-      })(),
-  });
+  const octokit = getOctokit();
 
   const response = await octokit.rest.repos.getContent({
     owner,
@@ -67,4 +72,51 @@ export async function getFileFromRepo(options: GetFileOptions): Promise<string> 
 
   // Some API responses may already be decoded strings
   return typeof content === 'string' ? content : '';
+}
+
+/**
+ * A pull request opened against a GitHub repository.
+ */
+export interface OpenPullRequest {
+  /** Pull request number, e.g. `123`. */
+  number: number;
+  /** Pull request title. */
+  title: string;
+  /** Pull request URL, e.g. `https://github.com/owner/repo/pull/123`. */
+  url: string;
+  /** Head branch name. */
+  headRef: string;
+  /** Whether the pull request is a draft. */
+  draft: boolean;
+}
+
+/**
+ * Lists the open pull requests of a GitHub repository via the GitHub REST API.
+ *
+ * Requires a GITHUB_TOKEN environment variable for authentication.
+ *
+ * @param owner - Repository owner (user or org).
+ * @param repo - Repository name.
+ * @returns Open pull requests, newest first.
+ */
+export async function listOpenPullRequests(
+  owner: string,
+  repo: string
+): Promise<OpenPullRequest[]> {
+  const octokit = getOctokit();
+
+  const response = await octokit.rest.pulls.list({
+    owner,
+    repo,
+    state: 'open',
+    per_page: 100,
+  });
+
+  return response.data.map((pull) => ({
+    number: pull.number,
+    title: pull.title,
+    url: pull.html_url,
+    headRef: pull.head.ref,
+    draft: pull.draft ?? false,
+  }));
 }

@@ -1,4 +1,4 @@
-import { createDeepAgent } from 'deepagents';
+import { createDeepAgent, createFilesystemMiddleware, type SubAgent } from 'deepagents';
 import { DockerSandboxSandbox } from '../../docker-sandbox-sandbox.ts';
 import { createSharedModel } from '../../llm.ts';
 import { Octokit } from 'octokit';
@@ -12,7 +12,46 @@ import { createPostgresCheckpointer } from '../../langgraph-postgres-checkpointe
 import { generateCommitInformationWithBranch } from '../../utils/generate-commit-info.ts';
 
 // System prompt to steer the agent to be an expert researcher
-export const researchInstructions = `You are a headless coding agent running in sandboxed environment. You have access to a filesystem and can execute shell commands. Your task is to perform research and gather information as requested by the user. You should use the filesystem to store any relevant data you find, and you can execute shell commands to interact with the system. Please ensure that you follow best practices for security and efficiency while performing your tasks. The code is stored in /home/agent/workspace/code directory`;
+export const researchInstructions = `You are a headless coding agent running in sandboxed environment. You have access to a filesystem and can execute shell commands. Your task is to perform research and gather information as requested by the user. You should use the filesystem to store any relevant data you find, and you can execute shell commands to interact with the system. Please ensure that you follow best practices for security and efficiency while performing your tasks. The code is stored in /home/agent/workspace/code directory
+
+## Delegating third-party library research
+
+Before writing code that depends on how a third-party library actually behaves (APIs, options, defaults, internal implementation), delegate the exploration of \`node_modules\` to the \`code-researcher\` subagent via the \`task\` tool. Do not read or grep \`node_modules\` in your own context — a single broad search there can inject tens of thousands of tokens into this conversation. Use the subagent's concise, cited answer instead.`;
+
+// System prompt for the read-only code-researcher subagent.
+export const codeResearcherInstructions = `You are a read-only code researcher. Search the repository — especially node_modules/<pkg> —
+with ls/glob/grep/read_file and answer the question you were given.
+- Return ONLY the answer: a short summary (<= 400 words) with file:line citations.
+- Never paste file contents or raw search output into your final message.
+- If the answer does not fit in 400 words, cite the exact file:line ranges the caller should read itself.
+- If you can't find it, say what you checked and what's missing.`;
+
+/**
+ * Declarative spec for the read-only `code-researcher` subagent.
+ *
+ * The subagent gets its own message history, so searching `node_modules` does
+ * not bloat the parent agent's context: the parent only receives the
+ * subagent's final answer as a single `task` ToolMessage. It shares the
+ * parent's sandbox backend, so files it reads are the same files the parent
+ * can edit, and its filesystem middleware is replaced with a read-only tool
+ * set (no write_file/edit_file/delete/execute).
+ */
+export function createCodeResearcherSubagent(sandbox: DockerSandboxSandbox): SubAgent {
+  return {
+    name: 'code-researcher',
+    description:
+      'Read-only researcher for third-party library source code (node_modules). Use it whenever you ' +
+      'need to know how a dependency actually behaves — APIs, options, defaults, internal implementation — ' +
+      'instead of reading node_modules yourself. Returns a concise summary with file:line citations.',
+    systemPrompt: codeResearcherInstructions,
+    middleware: [
+      createFilesystemMiddleware({
+        backend: sandbox,
+        tools: ['ls', 'read_file', 'glob', 'grep'],
+      }),
+    ],
+  };
+}
 
 // const DirectoriesInfo = z.object({
 //     directories: z.array(z.string()).describe("List of directories in the root directory"),
@@ -86,6 +125,7 @@ export async function runResearchAgent(userMessage: string): Promise<void> {
       backend: sandbox,
       systemPrompt: researchInstructions,
       checkpointer,
+      subagents: [createCodeResearcherSubagent(sandbox)],
     });
 
     console.log('Invoking agent with user-provided message...');

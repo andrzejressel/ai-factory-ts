@@ -16,9 +16,10 @@ The **Research Agent** is a general-purpose headless coding agent that runs insi
 4. **Installs dependencies** by running `npm ci` inside the sandbox.
 5. **Creates a deep agent** (`createDeepAgent` from `deepagents`) with:
    - LLM: `deepseek/deepseek-v4.1-flash` via CommandCode API (`COMMANDCODE_API_KEY` env var required).
-   - System prompt: `researchInstructions` — steers the agent to act as a headless coding agent performing research and gathering information.
+   - System prompt: `researchInstructions` — steers the agent to act as a headless coding agent performing research and gathering information, and to delegate `node_modules` exploration to the `code-researcher` subagent.
    - Memory: `AGENTS.md` from the target directory.
    - Backend: the Docker sandbox.
+   - Subagents: `createCodeResearcherSubagent(sandbox)` — a read-only `code-researcher` subagent (see below).
 6. **Invokes the agent** with the user-provided message, streaming updates and logging each chunk. Invocation is wrapped with `traceAgent('deepAgentResearch', ...)` for LangSmith observability.
 7. **Formats the code** by running `npm run format` inside the sandbox.
 8. **Computes the git diff** (stages all changes via `git add -A`, then `git diff --cached`).
@@ -57,3 +58,16 @@ The **Research Agent** is a general-purpose headless coding agent that runs insi
 - The agent is instrumented with LangSmith via `traceAgent` for both the deep agent stream and the commit-information generation.
 - Runs `npm ci` after cloning to ensure dependencies are installed before the agent runs.
 - Integration tests (`*.int.test.ts`) are not relevant to this agent; they are host-only.
+
+## `code-researcher` subagent (context quarantine)
+
+`createCodeResearcherSubagent(sandbox)` returns a declarative `SubAgent` spec passed to `createDeepAgent`'s `subagents` option. It exists to keep `node_modules` exploration out of the parent agent's context:
+
+- **Own message history** — the parent only receives the subagent's final answer as a single `task` ToolMessage (it never sees the greps/reads the subagent performed).
+- **Read-only tool set** — its own `createFilesystemMiddleware({ backend: sandbox, tools: ['ls', 'read_file', 'glob', 'grep'] })` *replaces* the default filesystem middleware (same middleware name), so it cannot write, edit, delete or `execute`. `execute` is deliberately excluded: filesystem permissions are not enforced on shell commands, so shell access would break the read-only guarantee (the caller can still run `rg` itself when a search needs it).
+- **Shared backend** — the same `DockerSandboxSandbox` instance as the parent, so it reads the same cloned repo.
+- **Isolated mode** (default) — it only sees the delegated prompt, not the parent conversation.
+- Prompt: `codeResearcherInstructions` — answer-only summary (≤ 400 words) with `file:line` citations, or a pointer to the exact `file:line` ranges the caller should read itself; never pastes file contents or raw search output.
+- `researchInstructions` instructs the parent to delegate `node_modules` questions to `code-researcher` via the `task` tool. The default `general-purpose` subagent remains available.
+
+Unit tests for the wiring live in `src/agents/research/research.test.ts` (inspect the compiled agent's middleware/tool lists; no LLM calls or sandbox needed).

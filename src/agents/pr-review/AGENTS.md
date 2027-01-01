@@ -6,8 +6,7 @@ The **PR Review Agent** (`runPrReviewAgent`) performs an automated code review o
 
 ## Entry points
 
-- `src/agents/pr-review/index.ts` — CLI entry point. Prompts for (or accepts CLI arg of) a PR URL, then calls `runPrReviewAgent`.
-- `src/agents/pr-review/pr-review.ts` — core logic exporting `runPrReviewAgent(prUrl)` returning `Promise<ReviewComment[]>`.
+- `src/agents/pr-review/pr-review.ts` — core logic exporting `runPrReviewAgent(prUrl)` returning `Promise<ReviewComment[]>`. It is invoked from the web server (`src/agents/web-server/index.ts`), which is the only entry point of the project.
 
 ## What it does
 
@@ -70,7 +69,6 @@ The review is also printed to console as formatted JSON.
 - `octokit` — GitHub API client for fetching PR details
 - `langchain` — `toolStrategy`
 - `zod` — structured output schema
-- `inquirer` — interactive CLI prompt (in `index.ts`)
 - `src/docker-sandbox-sandbox.ts` — `DockerSandboxSandbox`
 - `src/git.ts` — `getGitDiff`, `getPrDiff`
 - `src/utils.ts` — `shQuote`, `formatCode`, `installDependencies`
@@ -84,6 +82,5 @@ The review is also printed to console as formatted JSON.
 
 - The agent is instrumented with LangSmith via `traceAgent` for both the deep agent stream (`deepAgentPrReview`) and the extractor agent (`prReviewExtractor`).
 - Runs `npm ci` after cloning/pulling the repository to ensure dependencies are installed before the agent runs.
-- The entry point (`index.ts`) accepts the PR URL as a CLI argument (`process.argv[2]`) or prompts interactively via Inquirer if not provided.
 - All new agents must be instrumented with LangSmith (see `src/observability.ts`).
 - Follows the two-agent structured output pattern (see root `AGENTS.md`).

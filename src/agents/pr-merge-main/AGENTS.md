@@ -6,8 +6,7 @@ The **PR Merge Main Agent** (`runPrMergeMain`) merges the base branch (usually `
 
 ## Entry points
 
-- `src/agents/pr-merge-main/index.ts` — CLI entry point. Prompts for (or accepts CLI arg of) a PR URL, then calls `runPrMergeMain`.
-- `src/agents/pr-merge-main/pr-merge-main.ts` — core logic exporting `runPrMergeMain(prUrl)`.
+- `src/agents/pr-merge-main/pr-merge-main.ts` — core logic exporting `runPrMergeMain(prUrl)`. It is invoked from the web server (`src/agents/web-server/index.ts`), which is the only entry point of the project.
 
 ## What it does
 
@@ -47,7 +46,6 @@ The **PR Merge Main Agent** (`runPrMergeMain`) merges the base branch (usually `
 - `octokit` — GitHub API client for fetching PR details
 - `langchain` — `createAgent`, `toolStrategy`
 - `zod` — structured output schema
-- `inquirer` — interactive CLI prompt (in `index.ts`)
 - `src/docker-sandbox-sandbox.ts` — `DockerSandboxSandbox`
 - `src/git.ts` — `getPrDiff`
 - `src/github.ts` — `getFileFromRepo`
@@ -62,4 +60,3 @@ The **PR Merge Main Agent** (`runPrMergeMain`) merges the base branch (usually `
 - The deep agent (conflict resolution) is instrumented with LangSmith via `traceAgent`.
 - The `generateCommitInformation` helper that was previously defined in this file (but not used) has been removed. The merge commit uses a fixed message.
 - Runs `npm ci` after cloning/pulling the repository to ensure dependencies are installed before the agent runs.
-- The entry point (`index.ts`) accepts the PR URL as a CLI argument (`process.argv[2]`) or prompts interactively via Inquirer if not provided.

@@ -12,19 +12,13 @@ This is a TypeScript project (`ai-factory-ts`) that provides a Docker-based sand
 
 | File                                                        | Purpose                                                                                                                              |
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `src/agents/research/index.ts`                              | Research agent entry point — prompts for user input, runs `runResearchAgent`                                                         |
+| `src/agents/web-server/index.ts`                            | The only entry point — Express/Datastar web server that exposes a form per agent and invokes the agent `run*` functions              |
 | `src/agents/research/research.ts`                           | `runResearchAgent()` — takes a user message, creates a Docker sandbox, runs the agent, commits changes, creates a PR                 |
-| `src/agents/agents-update/index.ts`                         | AGENTS.md update agent entry point — runs `runAgentsUpdateAgent`                                                                     |
 | `src/agents/agents-update/agents-update.ts`                 | `runAgentsUpdateAgent()` — runs the agent with a fixed prompt to review the codebase and update AGENTS.md if required                |
-| `src/agents/pr-agent/index.ts`                              | PR agent CLI entry point — prompts for (or accepts CLI args of) a PR URL and command, runs `runPrAgent`                              |
 | `src/agents/pr-agent/pr-agent.ts`                           | `runPrAgent()` — takes a PR URL and command, checks out the PR's head branch, runs the agent, commits & pushes                       |
-| `src/agents/pr-merge-main/index.ts`                         | PR merge-main CLI entry point — prompts for a PR URL, runs `runPrMergeMain` to merge main into the PR branch                         |
 | `src/agents/pr-merge-main/pr-merge-main.ts`                 | `runPrMergeMain()` — takes a PR URL, merges main into the PR's head branch, resolves conflicts via agent, pushes                     |
-| `src/agents/pr-fix-failed-actions/index.ts`                 | PR fix-failed-actions CLI entry point — prompts for a PR URL, runs `runPrFixFailedActions` to fix failed CI checks                   |
 | `src/agents/pr-fix-failed-actions/pr-fix-failed-actions.ts` | `runPrFixFailedActions()` — takes a PR URL, fetches failed GitHub Actions logs, runs agent to fix failures                           |
-| `src/agents/pr-review/index.ts`                             | PR review CLI entry point — prompts for a PR URL, runs `runPrReviewAgent` to perform code review                                     |
 | `src/agents/pr-review/pr-review.ts`                         | `runPrReviewAgent()` — takes a PR URL, analyzes the PR changes, outputs structured review comments                                   |
-| `src/agents/issue-refiner/index.ts`                         | Issue refiner CLI entry point — prompts for (or accepts CLI args of) an issue URL, runs `runIssueRefinerAgent`                       |
 | `src/agents/issue-refiner/issue-refiner.ts`                 | `runIssueRefinerAgent()` — takes an issue URL, analyzes the issue, adds refinement questions to the issue body                       |
 | `src/docker-sandbox-sandbox.ts`                             | `DockerSandboxSandbox` class extending `BaseSandbox` — runs commands via the `sbx` CLI                                               |
 | `src/utils.ts`                                              | Small helpers: chunk sizes, shell quoting, `formatCode()`, `installDependencies()`                                                   |
@@ -47,11 +41,8 @@ This is a TypeScript project (`ai-factory-ts`) that provides a Docker-based sand
 | `src/database/pool.ts`                                      | pg connection pool helpers: `createDatabasePool()`, `getSharedDatabasePool()`, `getPostgresConnectionString()`                       |
 | `src/database/migrations/0001-create-agent-runs.sql`        | SQL migration that creates the `agent_runs` table                                                                                    |
 | `src/database/agent-run-repository.ts`                      | `AgentRunRepository` — data access abstraction over the `agent_runs` table                                                           |
-| `src/database/index.ts`                                     | Barrel file re-exporting the whole database layer                                                                                    |
 | `src/database/migrate.ts`                                   | CLI entry point that applies all pending migrations via node-pg-migrate                                                              |
-| `.run/Main.run.xml`                                         | JetBrains run configuration for the research agent (runs `src/agents/research/index.ts`)                                             |
-| `.run/PR Main.run.xml`                                      | JetBrains run configuration for the PR agent (runs `src/agents/pr-agent/index.ts`)                                                   |
-| `.run/PR Merge main.run.xml`                                | JetBrains run configuration for the PR merge-main agent (runs `src/agents/pr-merge-main/index.ts`)                                   |
+| `.run/Web server.run.xml`                                   | JetBrains run configuration for the web server (runs `src/agents/web-server/index.ts`)                                               |
 
 ## Sandbox Network Whitelisting
 
@@ -113,7 +104,6 @@ In addition to the LangGraph checkpointer tables, the project has its own small 
 - **Migrations** use [node-pg-migrate](https://github.com/node-pg-migrate/node-pg-migrate). Migration files are plain `.sql` files under `src/database/migrations/`, named with a numeric prefix (e.g. `0001-create-agent-runs.sql`). Add new migrations by creating new numbered SQL files.
 - `src/database/pool.ts` provides `createDatabasePool()` (new `Pool`), `getSharedDatabasePool()` (lazy process-wide pool), `closeSharedDatabasePool()`, and `getPostgresConnectionString()` (reads `POSTGRES_CONNECTION_STRING`, defaulting to the docker-compose connection string).
 - `src/database/agent-run-repository.ts` holds `AgentRunRepository`, the data access abstraction over the `agent_runs` table (`create`, `findById`, `findByAgent`, `findByThreadId`, `findAll`, `update`, `updateStatus`, `delete`). Ids are UUIDv7 via the `uuidv7` package.
-- `src/database/index.ts` re-exports everything from the layer.
 - `src/database/migrate.ts` is the CLI entry point that applies pending migrations via node-pg-migrate.
 
 Apply migrations with the CLI entry point (`src/database/migrate.ts`):
@@ -139,25 +129,18 @@ Created by migration `0001-create-agent-runs`:
 
 ## IDE Run Configurations (`.run/`)
 
-The `.run/` directory contains JetBrains IDE run configurations that let you launch agents directly from the IDE:
+The `.run/` directory contains JetBrains IDE run configurations:
 
-| Configuration           | Agent                                                                                             |
-| ----------------------- | ------------------------------------------------------------------------------------------------- |
-| `Main`                  | Research agent — creates a Docker sandbox, runs an agent on user input                            |
-| `PR Main`               | PR agent — prompts for (or accepts CLI args of) a PR URL and command                              |
-| `PR Merge main`         | PR merge-main agent — merges main into a PR's head branch                                         |
-| `PR Fix failed actions` | PR fix-failed-actions agent — fixes failed CI checks on a PR branch                               |
-| `PR Review`             | PR review agent — performs automated code review on a PR                                          |
-| `Issue Refiner`         | Issue refiner agent — analyzes GitHub issues and adds refinement questions                        |
-| `AGENTS.md update`      | AGENTS.md update agent — reviews codebase and updates AGENTS.md files                             |
-| `Web server`            | Web server — Express/Datastar UI with a form per agent; PR forms pick from a dropdown of open PRs |
-| `Database migrations`   | Applies all pending database migrations (`src/database/migrate.ts`)                               |
+| Configuration         | Purpose                                                                                                       |
+| --------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `Web server`          | The single entry point — Express/Datastar UI with a form per agent; PR forms pick from a dropdown of open PRs |
+| `Database migrations` | Applies all pending database migrations (`src/database/migrate.ts`)                                           |
 
 All configurations use `--env-file=$ProjectFileDir$/.env` and run TypeScript compilation before execution.
 
 ## Agent Directories
 
-Each agent lives in its own subdirectory under `src/agents/` with a dedicated `AGENTS.md` describing it in detail:
+The **web server is the only entry point** — all agents are invoked as library functions (`runResearchAgent()`, `runPrAgent()`, etc.) from `src/agents/web-server/index.ts`. Each agent lives in its own subdirectory under `src/agents/` with a dedicated `AGENTS.md` describing it in detail:
 
 | Agent directory                     | Description                                                                                                                                                                                                                                                                                                                                                             |
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -274,7 +257,7 @@ const traced = await traceAgent('myAgentName', async (args) => agent.invoke(args
 await traced(args);
 ```
 
-See `src/agents/research/index.ts` for examples of instrumenting both `createAgent` (via the centralized `generateCommitInformationWithBranch`/`generateCommitInformationForExistingBranch` utilities from `src/utils/generate-commit-info.ts`) and `createDeepAgent` streams.
+See `src/agents/research/research.ts` for examples of instrumenting both `createAgent` (via the centralized `generateCommitInformationWithBranch`/`generateCommitInformationForExistingBranch` utilities from `src/utils/generate-commit-info.ts`) and `createDeepAgent` streams.
 
 ## State Persistence (PostgreSQL Checkpointers)
 
@@ -296,8 +279,8 @@ See `src/langgraph-postgres-checkpointer.ts` for full details on the checkpointe
 
 ## Notes
 
-- Entry points are run directly as `.ts` files with Node's built-in type stripping (e.g. `node src/database/migrate.ts`, and the `.run/*.run.xml` configs). Node's strip-only mode does **not** support TypeScript syntax that needs code generation — notably **parameter properties** (`constructor(private readonly pool: Pool) {}`), `enum`, and `namespace`. Use explicit field declarations instead. Run `node <file>.ts` on new entry points to confirm they load. Also note that `rewriteRelativeImportExtensions` + `allowImportingTsExtensions` mean relative imports must include the `.ts` extension.
+- Entry points are run directly as `.ts` files with Node's built-in type stripping (e.g. `node src/agents/web-server/index.ts`, `node src/database/migrate.ts`, and the `.run/*.run.xml` configs). Node's strip-only mode does **not** support TypeScript syntax that needs code generation — notably **parameter properties** (`constructor(private readonly pool: Pool) {}`), `enum`, and `namespace`. Use explicit field declarations instead. Run `node <file>.ts` on new entry points to confirm they load. Also note that `rewriteRelativeImportExtensions` + `allowImportingTsExtensions` mean relative imports must include the `.ts` extension.
 - All agents require `COMMANDCODE_API_KEY` environment variable (for the shared ChatOpenAI model via `src/llm.ts`) and `GITHUB_TOKEN` (for GitHub API access via Octokit in `src/github.ts`).
 - `src/git.test.ts` is a unit test that `npm test` will pick up and run; the only integration test file (`src/docker-sandbox-sandbox.int.test.ts`) is excluded by `vitest.config.ts`.
 - LangSmith observability is implemented in `src/observability.ts`. The `traceable` function comes from `langsmith/traceable` (the `langsmith` package is a transitive dependency of `@langchain/core`). New agents must be wrapped with `traceAgent`. Set `LANGCHAIN_API_KEY` (or `LANGSMITH_API_KEY`) and `LANGCHAIN_TRACING_V2=true` environment variables directly to enable tracing.
-- All agent entry points (`src/agents/research/index.ts`, `src/agents/agents-update/index.ts`, `src/agents/pr-agent/index.ts`, `src/agents/pr-merge-main/index.ts`, `src/agents/pr-fix-failed-actions/index.ts`, `src/agents/pr-review/index.ts`) run `npm ci` (via the shared `installDependencies` helper in `src/utils.ts`) after cloning/pulling the repository to ensure dependencies are installed before the agent runs.
+- All agent implementations (`src/agents/research/research.ts`, `src/agents/agents-update/agents-update.ts`, `src/agents/pr-agent/pr-agent.ts`, `src/agents/pr-merge-main/pr-merge-main.ts`, `src/agents/pr-fix-failed-actions/pr-fix-failed-actions.ts`, `src/agents/pr-review/pr-review.ts`) run `npm ci` (via the shared `installDependencies` helper in `src/utils.ts`) after cloning/pulling the repository to ensure dependencies are installed before the agent runs.

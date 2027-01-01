@@ -6,11 +6,11 @@ The **Research Agent** is a general-purpose headless coding agent that runs insi
 
 ## Entry point
 
-- `src/agents/research/index.ts` — main entry point.
+- `src/agents/research/research.ts` — exports `runResearchAgent(userMessage)`. It is invoked from the web server (`src/agents/web-server/index.ts`), which is the only entry point of the project.
 
 ## What it does
 
-1. **Prompts the user** for a natural-language message/task description (multiline input via Inquirer editor prompt).
+1. **Receives the user's message/task description** from the web server form (multiline prompt).
 2. **Creates a Docker sandbox** using `DockerSandboxSandbox.create()` with a sandbox kit loaded from `config.yaml`.
 3. **Clones the repository** (`https://github.com/andrzejressel/ai-factory-ts.git`) into `/home/agent/workspace/code` inside the sandbox.
 4. **Installs dependencies** by running `npm ci` inside the sandbox.
@@ -42,7 +42,6 @@ The **Research Agent** is a general-purpose headless coding agent that runs insi
 - `octokit` — GitHub API client for PR creation
 - `langchain` — `createAgent`, `toolStrategy`
 - `zod` — structured output schema
-- `inquirer` — interactive CLI prompt (editor prompt)
 - `src/docker-sandbox-sandbox.ts` — `DockerSandboxSandbox`
 - `src/git.ts` — `getGitDiff`
 - `src/github.ts` — `getFileFromRepo`

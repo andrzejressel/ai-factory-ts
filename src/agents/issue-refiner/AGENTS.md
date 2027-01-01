@@ -6,21 +6,11 @@ The Issue Refiner agent analyzes GitHub issues and adds clarification questions 
 
 ## Entry Point
 
-- **File:** `src/agents/issue-refiner/index.ts`
-- **Function:** `main()` (CLI)
-- **Core Logic:** `src/agents/issue-refiner/issue-refiner.ts` → `runIssueRefinerAgent(issueUrl: string)`
+- **File:** `src/agents/issue-refiner/issue-refiner.ts`
+- **Function:** `runIssueRefinerAgent(issueUrl: string)`
+- Invoked from the web server (`src/agents/web-server/index.ts`), which is the only entry point of the project.
 
 ## Usage
-
-### CLI
-
-```bash
-# Run with issue URL as argument
-npx ts-node src/agents/issue-refiner/index.ts https://github.com/owner/repo/issues/123
-
-# Or run interactively (prompts for URL)
-npx ts-node src/agents/issue-refiner/index.ts
-```
 
 ### Programmatic
 
@@ -29,6 +19,10 @@ import { runIssueRefinerAgent } from './src/agents/issue-refiner/issue-refiner.t
 
 await runIssueRefinerAgent('https://github.com/owner/repo/issues/123');
 ```
+
+### From the web server
+
+Open the web server UI (`node src/agents/web-server/index.ts`) and submit an issue URL in the **Issue refiner agent** form.
 
 ## Workflow
 

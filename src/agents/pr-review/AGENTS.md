@@ -18,7 +18,7 @@ The **PR Review Agent** (`runPrReviewAgent`) performs an automated code review o
 5. **Checks out the PR's head branch** at the head SHA (with fallback to plain checkout if the initial checkout/pull fails).
 6. **Installs dependencies** by running `npm ci` inside the sandbox.
 7. **Creates a deep agent** (`createDeepAgent`) — the **Worker Agent** — with:
-   - LLM: `nvidia/nemotron-3.5-super-vl-120b-a12b` via NVIDIA API (`NVIDIA_API_KEY` env var required).
+   - LLM: `deepseek/deepseek-v4.1-flash` via CommandCode API (`COMMANDCODE_API_KEY` env var required).
    - System prompt: `prReviewInstructions` — steers the agent to perform a thorough code review and output natural language analysis.
    - Memory: `AGENTS.md` from the target directory.
    - Backend: the Docker sandbox.
@@ -78,7 +78,7 @@ The review is also printed to console as formatted JSON.
 - `src/config.ts` — `getSandboxKit`, `getSandboxNetworkUrls`
 - `src/llm.ts` — `createSharedModel`
 - `src/langgraph-postgres-checkpointer.ts` — `createPostgresCheckpointer`
-- Environment variables: `NVIDIA_API_KEY`, `GITHUB_TOKEN`, `POSTGRES_CONNECTION_STRING` (optional)
+- Environment variables: `COMMANDCODE_API_KEY`, `GITHUB_TOKEN`, `POSTGRES_CONNECTION_STRING` (optional)
 
 ## Notes
 

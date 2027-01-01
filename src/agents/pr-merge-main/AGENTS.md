@@ -22,7 +22,7 @@ The **PR Merge Main Agent** (`runPrMergeMain`) merges the base branch (usually `
    - Checks `git status --porcelain` to detect unmerged paths.
    - **Fetches PR diff and description** from the GitHub API (via `getPrDiff`) to provide as context to the agent.
    - **Creates a deep agent** (`createDeepAgent`) with:
-     - LLM: `nvidia/nemotron-3.5-super-vl-120b-a12b` via NVIDIA API (`NVIDIA_API_KEY` env var required).
+     - LLM: `deepseek/deepseek-v4.1-flash` via CommandCode API (`COMMANDCODE_API_KEY` env var required).
      - System prompt: `conflictResolutionInstructions` — steers the agent to resolve git merge conflicts by editing files to keep correct changes and staging resolved files with `git add`.
      - Memory: `AGENTS.md` from the target directory.
      - Backend: the Docker sandbox.
@@ -38,7 +38,7 @@ The **PR Merge Main Agent** (`runPrMergeMain`) merges the base branch (usually `
 - Merges the base branch (e.g. `main`) into the PR's head branch.
 - If conflicts exist, resolves them via the agent by editing conflicting files and staging the resolutions.
 - Commits the merge result and pushes directly to the PR's head branch on `origin`.
-- Requires `NVIDIA_API_KEY` environment variable (LLM, only used when conflicts occur) and `GITHUB_TOKEN` (GitHub API access via Octokit).
+- Requires `COMMANDCODE_API_KEY` environment variable (LLM, only used when conflicts occur) and `GITHUB_TOKEN` (GitHub API access via Octokit).
 
 ## Dependencies
 
@@ -55,7 +55,7 @@ The **PR Merge Main Agent** (`runPrMergeMain`) merges the base branch (usually `
 - `src/observability.ts` — `traceAgent`
 - `src/config.ts` — `getSandboxKit`
 - `src/llm.ts` — `createSharedModel`
-- Environment variables: `NVIDIA_API_KEY`, `GITHUB_TOKEN`
+- Environment variables: `COMMANDCODE_API_KEY`, `GITHUB_TOKEN`
 
 ## Notes
 

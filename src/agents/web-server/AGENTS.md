@@ -35,7 +35,7 @@ A small **Express** web server that exposes a browser UI for the research agent.
 - `express` — HTTP server and routing
 - `../research/research.ts` — `runResearchAgent` (invoked from `POST /research`)
 - Datastar (loaded client-side from `https://cdn.jsdelivr.net/gh/starfederation/datastar@v1.0.5/...`) — the page is served by this server, and `data-star.dev:443` is whitelisted in `config.yaml` for sandboxes
-- Environment variables: `PORT` (optional, default `3000`); the research agent itself requires `NVIDIA_API_KEY` and `GITHUB_TOKEN`
+- Environment variables: `PORT` (optional, default `3000`); the research agent itself requires `COMMANDCODE_API_KEY` and `GITHUB_TOKEN`
 - Run configuration: `.run/Web server.run.xml` (runs `agents/web-server/index.ts` from `src/` with `--env-file=$ProjectFileDir$/.env`)
 
 ## Notes

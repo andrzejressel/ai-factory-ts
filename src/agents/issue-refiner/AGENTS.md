@@ -145,7 +145,7 @@ This section was added by the Issue Refiner agent. Please answer the questions b
 |------------|---------|
 | `deepagents` | Deep agent orchestration (`createDeepAgent`) |
 | `langchain` | Simple agent for extraction (`createAgent`, `toolStrategy`) |
-| `@langchain/openai` | LLM model (NVIDIA Nemotron via OpenAI-compatible API) |
+| `@langchain/openai` | LLM model (DeepSeek via CommandCode OpenAI-compatible API) |
 | `octokit` | GitHub API client for fetching/updating issues |
 | `docker-sandbox-sandbox` | Docker sandbox for code execution |
 | `uuidv7` | Unique thread IDs for checkpointer |
@@ -156,7 +156,7 @@ This section was added by the Issue Refiner agent. Please answer the questions b
 | Variable | Required | Purpose |
 |----------|----------|---------|
 | `GITHUB_TOKEN` | Yes | GitHub API authentication |
-| `NVIDIA_API_KEY` | Yes | LLM API key (via `createSharedModel`) |
+| `COMMANDCODE_API_KEY` | Yes | LLM API key (via `createSharedModel`) |
 | `POSTGRES_CONNECTION_STRING` | No | PostgreSQL for LangGraph checkpointer (defaults to `postgresql://langgraph:langgraph@localhost:5432/langgraph`) |
 | `LANGCHAIN_API_KEY` | No | LangSmith tracing (optional) |
 | `LANGCHAIN_TRACING_V2` | No | Enable LangSmith tracing (optional) |
@@ -177,7 +177,7 @@ Uses PostgreSQL-backed LangGraph checkpointer (`createPostgresCheckpointer`) for
 ## Error Handling
 
 - Validates issue URL format before proceeding
-- Checks for `GITHUB_TOKEN` and `NVIDIA_API_KEY` environment variables
+- Checks for `GITHUB_TOKEN` and `COMMANDCODE_API_KEY` environment variables
 - Handles GitHub API errors gracefully
 - Cleans up Docker sandbox in `finally` block
 - Exits early if unanswered questions already exist (prevents duplication)

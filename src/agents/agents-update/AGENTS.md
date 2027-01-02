@@ -26,10 +26,10 @@ The **AGENTS.md Update Agent** is a headless coding agent that reviews the codeb
    - Compare each `AGENTS.md` against the actual state of the codebase (key file descriptions, test instructions, new files/scripts/dependencies, stale notes).
    - Update any `AGENTS.md` if out of date; make no changes if already accurate.
    - Only modify `AGENTS.md` files — do not change any other files.
-   Invocation is wrapped with `traceAgent('deepAgentResearch', ...)` for LangSmith observability.
+   Invocation is wrapped with `traceAgent('deepAgentAgentsUpdate', ...)` for LangSmith observability.
 6. **Computes the git diff** (stages all changes via `git add -A`, then `git diff --cached`).
 7. **If no changes detected**, logs that `AGENTS.md` is already up to date and exits without committing.
-8. **Generates commit information** (commit title, message, branch name) using the centralized `generateCommitInformationWithBranch` utility from `src/utils/generate-commit-info.ts`, which uses a structured LLM agent, wrapped with `traceAgent('generateCommitInformation', ...)`. Refuses to commit directly to `main` or `master` — this validation is now part of the utility's contract; callers do not need to check.
+8. **Generates commit information** (commit title, message, branch name) using the centralized `generateCommitInformationWithBranch` utility from `src/utils/generate-commit-info.ts`, which uses a structured LLM agent, wrapped with `traceAgent('generateCommitInformationWithBranch', ...)`. Refuses to commit directly to `main` or `master` — this validation is now part of the utility's contract; callers do not need to check.
 9. **Commits and pushes** the changes to a new branch on the remote.
 10. **Creates a pull request** on GitHub (`andrzejressel/ai-factory-ts`) whose body notes that the PR was created to update `AGENTS.md` and includes the fixed update prompt.
 11. **Closes the sandbox** in a `finally` block.

@@ -7,21 +7,18 @@ import { runPrFixFailedActions } from '../pr-fix-failed-actions/pr-fix-failed-ac
 import { runPrReviewAgent } from '../pr-review/pr-review.ts';
 import { runIssueRefinerAgent } from '../issue-refiner/issue-refiner.ts';
 import { runMigrations } from '../../database/run-migrations.ts';
-import { escapeHtml, patchElementsEvent } from './html.ts';
-import {
-  createOpenPrsPoller,
-  getPrDropdown,
-  OPEN_PRS_REFRESH_INTERVAL_MS,
-  readDatastarSignals,
-  renderPrOptionsEvents,
-  renderPrSelect,
-} from './open-prs.ts';
+import { alertFragment, patchElementsEvent } from './html.ts';
+import { createOpenPrsPoller, readDatastarSignals, renderPrOptionsEvents } from './open-prs.ts';
+import { BOOTSTRAP_VENDOR_DIR, renderPage } from './page.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 
 const app = express();
 
 app.use(express.json());
+
+/** Serves Bootstrap's stylesheet from the installed npm package (no CDN needed). */
+app.use('/vendor', express.static(BOOTSTRAP_VENDOR_DIR));
 
 /** Open pull requests of the agents' repository, refreshed every minute. */
 const openPrs = createOpenPrsPoller();
@@ -59,7 +56,7 @@ function rejectIfEmpty(
   message: string
 ): boolean {
   if (value) return false;
-  sendFragment(res, statusSelector, `<p>${escapeHtml(message)}</p>`);
+  sendFragment(res, statusSelector, alertFragment('danger', message));
   return true;
 }
 
@@ -77,7 +74,7 @@ function runInBackground(
   sendFragment(
     res,
     statusSelector,
-    `<p>${escapeHtml(agentName)} started. Progress is logged on the server console.</p>`
+    alertFragment('success', `${agentName} started. Progress is logged on the server console.`)
   );
 
   run()
@@ -167,76 +164,7 @@ app.get('/open-prs', async (req: Request, res: Response) => {
 app.get('/', async (_req, res) => {
   const pullRequests = await openPrs.getPullRequests();
 
-  res.type('text/html').send(`
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Datastar Demo</title>
-  <script type="module" src="https://cdn.jsdelivr.net/gh/starfederation/datastar@v1.0.5/bundles/datastar.js"></script>
-</head>
-<body data-on-interval__duration.${OPEN_PRS_REFRESH_INTERVAL_MS / 1000}s.leading="@get('/open-prs')">
-  <h1>Datastar Demo</h1>
-
-  <h2>Research agent</h2>
-  <form data-on:submit="@post('/research')">
-    <textarea data-signals:prompt="''" data-bind:prompt rows="6" cols="60" placeholder="What should the research agent do?"></textarea>
-    <br />
-    <button type="submit">Send</button>
-  </form>
-  <div id="research-status"></div>
-
-  <h2>AGENTS.md update agent</h2>
-  <form data-on:submit="@post('/agents-update')">
-    <button type="submit">Run</button>
-  </form>
-  <div id="agents-update-status"></div>
-
-  <h2>PR agent</h2>
-  <form data-on:submit="@post('/pr-agent')">
-    ${renderPrSelect(getPrDropdown('prAgentUrl'), pullRequests)}
-    <br />
-    <textarea data-signals:pr-agent-command="''" data-bind:pr-agent-command rows="6" cols="60" placeholder="What should the PR agent do?"></textarea>
-    <br />
-    <button type="submit">Send</button>
-  </form>
-  <div id="pr-agent-status"></div>
-
-  <h2>PR merge-main agent</h2>
-  <form data-on:submit="@post('/pr-merge-main')">
-    ${renderPrSelect(getPrDropdown('prMergeMainUrl'), pullRequests)}
-    <br />
-    <button type="submit">Send</button>
-  </form>
-  <div id="pr-merge-main-status"></div>
-
-  <h2>PR fix-failed-actions agent</h2>
-  <form data-on:submit="@post('/pr-fix-failed-actions')">
-    ${renderPrSelect(getPrDropdown('prFixFailedActionsUrl'), pullRequests)}
-    <br />
-    <button type="submit">Send</button>
-  </form>
-  <div id="pr-fix-failed-actions-status"></div>
-
-  <h2>PR review agent</h2>
-  <form data-on:submit="@post('/pr-review')">
-    ${renderPrSelect(getPrDropdown('prReviewUrl'), pullRequests)}
-    <br />
-    <button type="submit">Send</button>
-  </form>
-  <div id="pr-review-status"></div>
-
-  <h2>Issue refiner agent</h2>
-  <form data-on:submit="@post('/issue-refiner')">
-    <input type="text" data-signals:issue-refiner-url="''" data-bind:issue-refiner-url size="60" placeholder="https://github.com/owner/repo/issues/123" />
-    <br />
-    <button type="submit">Send</button>
-  </form>
-  <div id="issue-refiner-status"></div>
-</body>
-</html>
-  `);
+  res.type('text/html').send(renderPage({ pullRequests }));
 });
 
 /**

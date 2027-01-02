@@ -186,7 +186,7 @@ export function renderPrSelect(dropdown: PrDropdown, pullRequests: OpenPullReque
   const attribute = kebabCase(dropdown.signal);
   const options = renderPrOptions(pullRequests, dropdown.placeholder);
   return (
-    `<select id="${escapeHtml(dropdown.id)}" data-signals:${attribute}="''" ` +
+    `<select id="${escapeHtml(dropdown.id)}" class="form-select" data-signals:${attribute}="''" ` +
     `data-bind:${attribute}>${options}</select>`
   );
 }

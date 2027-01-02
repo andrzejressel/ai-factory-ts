@@ -27,10 +27,10 @@ The **PR Fix Failed Actions Agent** (`runPrFixFailedActions`) analyzes failed Gi
     - System prompt: `fixFailedActionsInstructions` — steers the agent to analyze failed CI logs and fix the code so the checks pass.
     - Memory: `AGENTS.md` from the target directory.
     - Backend: the Docker sandbox.
-14. **Invokes the agent** with the built command (failed logs) plus PR context (PR URL, head branch, base branch, PR description, and PR diff), streaming updates and logging each chunk. Invocation is wrapped with `traceAgent('deepAgentResearch', ...)` for LangSmith observability.
+14. **Invokes the agent** with the built command (failed logs) plus PR context (PR URL, head branch, base branch, PR description, and PR diff), streaming updates and logging each chunk. Invocation is wrapped with `traceAgent('deepAgentPrFixFailedActions', ...)` for LangSmith observability.
 15. **Formats the code** by running `npm run format` inside the sandbox.
 16. **Computes the git diff** (stages all changes via `git add -A`, then `git diff --cached`).
-17. **Generates commit information** (commit title, message) using the centralized `generateCommitInformationForExistingBranch` utility from `src/utils/generate-commit-info.ts`, which uses a structured LLM agent, wrapped with `traceAgent('generateCommitInformation', ...)`. The original failed-action logs prompt is appended to the commit message for traceability.
+17. **Generates commit information** (commit title, message) using the centralized `generateCommitInformationForExistingBranch` utility from `src/utils/generate-commit-info.ts`, which uses a structured LLM agent, wrapped with `traceAgent('generateCommitInformationForExistingBranch', ...)`. The original failed-action logs prompt is appended to the commit message for traceability.
 18. **Commits and pushes** the changes back to the PR's head branch (`git add . && git commit && git push origin <headBranch>`).
 19. **Closes the sandbox** in a `finally` block.
 

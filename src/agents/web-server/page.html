@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI Factory — Agents</title>
+    <link rel="stylesheet" href="/vendor/bootstrap.min.css" />
+    <script
+      type="module"
+      src="https://cdn.jsdelivr.net/gh/starfederation/datastar@v1.0.5/bundles/datastar.js"
+    ></script>
+    <style>
+      /* Status containers stay hidden until an agent run patches an alert into them. */
+      .status:empty {
+        display: none;
+      }
+    </style>
+  </head>
+  <body
+    class="bg-body-tertiary"
+    data-on-interval__duration.{{openPrsRefreshSeconds}}s.leading="@get('/open-prs')"
+  >
+    <nav class="navbar bg-body border-bottom">
+      <div class="container">
+        <span class="navbar-brand mb-0 h1">AI Factory</span>
+        <span class="navbar-text">Agent dashboard</span>
+      </div>
+    </nav>
+
+    <main class="container py-4">
+      <div class="d-flex flex-wrap align-items-end justify-content-between gap-2 mb-4">
+        <div>
+          <h1 class="h3 mb-1">Agents</h1>
+          <p class="text-body-secondary mb-0">
+            Start any agent below. Runs happen in the background — progress is logged on the server
+            console.
+          </p>
+        </div>
+        <span class="badge text-bg-secondary">
+          Open PRs refresh every {{openPrsRefreshSeconds}}s
+        </span>
+      </div>
+
+      <div class="row row-cols-1 row-cols-xxl-2 g-4">
+        <div class="col">
+          <div class="card h-100 shadow-sm">
+            <div class="card-header d-flex align-items-center justify-content-between">
+              <span class="fw-semibold">Research agent</span>
+              <span class="badge text-bg-primary">research</span>
+            </div>
+            <div class="card-body">
+              <form
+                class="d-flex flex-column gap-3"
+                data-indicator:research-busy
+                data-on:submit="@post('/research')"
+              >
+                <div>
+                  <label class="form-label" for="research-prompt">Prompt</label>
+                  <textarea
+                    id="research-prompt"
+                    class="form-control font-monospace"
+                    rows="6"
+                    placeholder="What should the research agent do?"
+                    data-signals:prompt="''"
+                    data-bind:prompt
+                  ></textarea>
+                </div>
+                <div>
+                  <button type="submit" class="btn btn-primary" data-attr:disabled="$researchBusy">
+                    Send
+                  </button>
+                </div>
+              </form>
+              <div id="research-status" class="status mt-3" aria-live="polite"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="col">
+          <div class="card h-100 shadow-sm">
+            <div class="card-header d-flex align-items-center justify-content-between">
+              <span class="fw-semibold">AGENTS.md update agent</span>
+              <span class="badge text-bg-secondary">agents-update</span>
+            </div>
+            <div class="card-body">
+              <p class="text-body-secondary small">
+                Reviews the codebase and updates <code>AGENTS.md</code> when it is out of date.
+              </p>
+              <form
+                class="d-flex flex-column gap-3"
+                data-indicator:agents-update-busy
+                data-on:submit="@post('/agents-update')"
+              >
+                <div>
+                  <button
+                    type="submit"
+                    class="btn btn-secondary"
+                    data-attr:disabled="$agentsUpdateBusy"
+                  >
+                    Run
+                  </button>
+                </div>
+              </form>
+              <div id="agents-update-status" class="status mt-3" aria-live="polite"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="col">
+          <div class="card h-100 shadow-sm">
+            <div class="card-header d-flex align-items-center justify-content-between">
+              <span class="fw-semibold">PR agent</span>
+              <span class="badge text-bg-primary">pr-agent</span>
+            </div>
+            <div class="card-body">
+              <form
+                class="d-flex flex-column gap-3"
+                data-indicator:pr-agent-busy
+                data-on:submit="@post('/pr-agent')"
+              >
+                <div>
+                  <label class="form-label" for="pr-agent-url">Pull request</label>
+                  {{prSelect:prAgentUrl}}
+                </div>
+                <div>
+                  <label class="form-label" for="pr-agent-command">Command</label>
+                  <textarea
+                    id="pr-agent-command"
+                    class="form-control font-monospace"
+                    rows="6"
+                    placeholder="What should the PR agent do?"
+                    data-signals:pr-agent-command="''"
+                    data-bind:pr-agent-command
+                  ></textarea>
+                </div>
+                <div>
+                  <button type="submit" class="btn btn-primary" data-attr:disabled="$prAgentBusy">
+                    Send
+                  </button>
+                </div>
+              </form>
+              <div id="pr-agent-status" class="status mt-3" aria-live="polite"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="col">
+          <div class="card h-100 shadow-sm">
+            <div class="card-header d-flex align-items-center justify-content-between">
+              <span class="fw-semibold">PR merge-main agent</span>
+              <span class="badge text-bg-primary">pr-merge-main</span>
+            </div>
+            <div class="card-body">
+              <form
+                class="d-flex flex-column gap-3"
+                data-indicator:pr-merge-main-busy
+                data-on:submit="@post('/pr-merge-main')"
+              >
+                <div>
+                  <label class="form-label" for="pr-merge-main-url">Pull request</label>
+                  {{prSelect:prMergeMainUrl}}
+                </div>
+                <div>
+                  <button
+                    type="submit"
+                    class="btn btn-primary"
+                    data-attr:disabled="$prMergeMainBusy"
+                  >
+                    Send
+                  </button>
+                </div>
+              </form>
+              <div id="pr-merge-main-status" class="status mt-3" aria-live="polite"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="col">
+          <div class="card h-100 shadow-sm">
+            <div class="card-header d-flex align-items-center justify-content-between">
+              <span class="fw-semibold">PR fix-failed-actions agent</span>
+              <span class="badge text-bg-primary">pr-fix-failed-actions</span>
+            </div>
+            <div class="card-body">
+              <form
+                class="d-flex flex-column gap-3"
+                data-indicator:pr-fix-failed-actions-busy
+                data-on:submit="@post('/pr-fix-failed-actions')"
+              >
+                <div>
+                  <label class="form-label" for="pr-fix-failed-actions-url">Pull request</label>
+                  {{prSelect:prFixFailedActionsUrl}}
+                </div>
+                <div>
+                  <button
+                    type="submit"
+                    class="btn btn-primary"
+                    data-attr:disabled="$prFixFailedActionsBusy"
+                  >
+                    Send
+                  </button>
+                </div>
+              </form>
+              <div id="pr-fix-failed-actions-status" class="status mt-3" aria-live="polite"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="col">
+          <div class="card h-100 shadow-sm">
+            <div class="card-header d-flex align-items-center justify-content-between">
+              <span class="fw-semibold">PR review agent</span>
+              <span class="badge text-bg-primary">pr-review</span>
+            </div>
+            <div class="card-body">
+              <form
+                class="d-flex flex-column gap-3"
+                data-indicator:pr-review-busy
+                data-on:submit="@post('/pr-review')"
+              >
+                <div>
+                  <label class="form-label" for="pr-review-url">Pull request</label>
+                  {{prSelect:prReviewUrl}}
+                </div>
+                <div>
+                  <button type="submit" class="btn btn-primary" data-attr:disabled="$prReviewBusy">
+                    Send
+                  </button>
+                </div>
+              </form>
+              <div id="pr-review-status" class="status mt-3" aria-live="polite"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="col">
+          <div class="card h-100 shadow-sm">
+            <div class="card-header d-flex align-items-center justify-content-between">
+              <span class="fw-semibold">Issue refiner agent</span>
+              <span class="badge text-bg-primary">issue-refiner</span>
+            </div>
+            <div class="card-body">
+              <form
+                class="d-flex flex-column gap-3"
+                data-indicator:issue-refiner-busy
+                data-on:submit="@post('/issue-refiner')"
+              >
+                <div>
+                  <label class="form-label" for="issue-refiner-url">Issue URL</label>
+                  <input
+                    id="issue-refiner-url"
+                    type="text"
+                    class="form-control font-monospace"
+                    placeholder="https://github.com/owner/repo/issues/123"
+                    data-signals:issue-refiner-url="''"
+                    data-bind:issue-refiner-url
+                  />
+                </div>
+                <div>
+                  <button
+                    type="submit"
+                    class="btn btn-primary"
+                    data-attr:disabled="$issueRefinerBusy"
+                  >
+                    Send
+                  </button>
+                </div>
+              </form>
+              <div id="issue-refiner-status" class="status mt-3" aria-live="polite"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>

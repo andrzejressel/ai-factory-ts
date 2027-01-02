@@ -157,3 +157,176 @@ describe('DockerSandboxSandbox.create', () => {
     expect(calls[0]).not.toContain('--allow-url');
   });
 });
+
+describe('DockerSandboxSandbox.setSecret', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  /**
+   * Mocks `spawn` with a real node process so that stdin can be piped to the
+   * fake `sbx` CLI, letting tests assert both the argv and the value read from
+   * stdin (which the fake CLI echoes back to stderr when `echoStdin` is set).
+   */
+  async function mockSpawn(exitCode: number, output: string, options?: { echoStdin?: boolean }) {
+    const calls: { args: string[]; stdin: string }[] = [];
+    const { spawn: realSpawn } =
+      await vi.importActual<typeof import('node:child_process')>('node:child_process');
+
+    vi.mocked(spawn).mockImplementation((_command, args) => {
+      const commandArgs = args as string[];
+      const record = { args: commandArgs, stdin: '' };
+      calls.push(record);
+
+      const finish = `process.stdout.write(${JSON.stringify(output)}); process.exitCode = ${exitCode};`;
+      const script = options?.echoStdin
+        ? `let data = ''; process.stdin.on('data', (chunk) => { data += chunk; }); process.stdin.on('end', () => { process.stderr.write(JSON.stringify(data)); ${finish} });`
+        : finish;
+      const child = realSpawn(process.execPath, ['-e', script]);
+      child.stderr.on('data', (chunk) => {
+        record.stdin += chunk.toString();
+      });
+      return child;
+    });
+
+    return calls;
+  }
+
+  it('stores a service secret scoped to the sandbox and passes the value via stdin', async () => {
+    const calls = await mockSpawn(0, 'secret stored\n', { echoStdin: true });
+
+    const sandbox = new DockerSandboxSandbox({ id: 'sandbox-id' });
+    await sandbox.setSecret({ service: 'github', value: 'ghp_secret_value' });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.args).toEqual([
+      'secret',
+      'set',
+      'github',
+      '--no-input',
+      '--sandbox',
+      'sandbox-id',
+    ]);
+    // The secret value must never be passed as a command-line argument.
+    expect(calls[0]!.args.join(' ')).not.toContain('ghp_secret_value');
+    // ...but it must be piped through stdin.
+    expect(JSON.parse(calls[0]!.stdin)).toBe('ghp_secret_value');
+  });
+
+  it('stores a registry credential scoped to the sandbox with --password-stdin', async () => {
+    const calls = await mockSpawn(0, 'secret stored\n', { echoStdin: true });
+
+    const sandbox = new DockerSandboxSandbox({ id: 'sandbox-id' });
+    await sandbox.setSecret({
+      registry: 'ghcr.io',
+      username: 'some-user',
+      value: 'registry-password',
+    });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.args).toEqual([
+      'secret',
+      'set',
+      '--no-input',
+      '--sandbox',
+      'sandbox-id',
+      '--registry',
+      'ghcr.io',
+      '--password-stdin',
+      '--username',
+      'some-user',
+    ]);
+    expect(calls[0]!.args.join(' ')).not.toContain('registry-password');
+    expect(JSON.parse(calls[0]!.stdin)).toBe('registry-password');
+  });
+
+  it('throws when sbx exits with a non-zero code', async () => {
+    await mockSpawn(1, 'secret rejected\n');
+
+    const sandbox = new DockerSandboxSandbox({ id: 'sandbox-id' });
+
+    await expect(sandbox.setSecret({ service: 'github', value: 'value' })).rejects.toThrow(
+      /Failed to set secret for sandbox with id sandbox-id\. Exit code: 1\. Output: secret rejected/
+    );
+  });
+
+  it('throws when neither service nor registry is provided', async () => {
+    const sandbox = new DockerSandboxSandbox({ id: 'sandbox-id' });
+
+    await expect(sandbox.setSecret({ value: 'value' })).rejects.toThrow(
+      /Either service or registry must be provided/
+    );
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it('throws when both service and registry are provided', async () => {
+    const sandbox = new DockerSandboxSandbox({ id: 'sandbox-id' });
+
+    await expect(
+      sandbox.setSecret({ service: 'github', registry: 'ghcr.io', value: 'value' })
+    ).rejects.toThrow(/Only one of service or registry may be provided/);
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it('throws when username is provided without registry', async () => {
+    const sandbox = new DockerSandboxSandbox({ id: 'sandbox-id' });
+
+    await expect(
+      sandbox.setSecret({ service: 'github', username: 'user', value: 'value' })
+    ).rejects.toThrow(/username can only be used together with registry/);
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it('throws when the sandbox is already closed', async () => {
+    await mockSpawn(0, '');
+    const sandbox = new DockerSandboxSandbox({ id: 'sandbox-id' });
+    await sandbox.close();
+
+    await expect(sandbox.setSecret({ service: 'github', value: 'value' })).rejects.toThrow(
+      /already closed/
+    );
+  });
+});
+
+describe('DockerSandboxSandbox.create with secrets', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it('stores each requested secret scoped to the created sandbox', async () => {
+    const calls: string[][] = [];
+    const { spawn: realSpawn } =
+      await vi.importActual<typeof import('node:child_process')>('node:child_process');
+    vi.mocked(spawn).mockImplementation((_command, args) => {
+      const commandArgs = args as string[];
+      calls.push(commandArgs);
+      const script = 'process.exitCode = 0';
+      return realSpawn(process.execPath, ['-e', script]);
+    });
+
+    const sandbox = await DockerSandboxSandbox.create({
+      kit: 'sbx/kits/test:1.0',
+      secrets: [
+        { service: 'github', value: 'ghp_token' },
+        { registry: 'ghcr.io', username: 'user', value: 'registry-token' },
+      ],
+    });
+
+    // create + 2 secret set calls
+    expect(calls).toHaveLength(3);
+    expect(calls[0]![0]).toBe('create');
+    expect(calls[1]).toEqual(['secret', 'set', 'github', '--no-input', '--sandbox', sandbox.id]);
+    expect(calls[2]).toEqual([
+      'secret',
+      'set',
+      '--no-input',
+      '--sandbox',
+      sandbox.id,
+      '--registry',
+      'ghcr.io',
+      '--password-stdin',
+      '--username',
+      'user',
+    ]);
+  });
+});

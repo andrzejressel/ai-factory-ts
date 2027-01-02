@@ -1,3 +1,6 @@
+/** Bootstrap contextual color names used for status alerts. */
+export type AlertVariant = 'success' | 'danger' | 'warning' | 'info' | 'secondary';
+
 /**
  * Escapes `&`, `<`, `>`, `"` and collapses newlines into spaces so the value can be
  * interpolated into a single-line Datastar HTML fragment.
@@ -9,6 +12,14 @@ export function escapeHtml(value: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/[\r\n]+/g, ' ');
+}
+
+/**
+ * Builds a Bootstrap alert as a single-line HTML fragment for a status container.
+ * `message` is escaped, so it is safe to pass user-provided text.
+ */
+export function alertFragment(variant: AlertVariant, message: string): string {
+  return `<div class="alert alert-${variant} mb-0 py-2" role="alert">${escapeHtml(message)}</div>`;
 }
 
 /**

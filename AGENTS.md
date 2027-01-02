@@ -21,7 +21,7 @@ This is a TypeScript project (`ai-factory-ts`) that provides a Docker-based sand
 | `src/agents/pr-fix-failed-actions/pr-fix-failed-actions.ts` | `runPrFixFailedActions()` — takes a PR URL, fetches failed GitHub Actions logs, runs agent to fix failures                                                                                                                                                                |
 | `src/agents/pr-review/pr-review.ts`                         | `runPrReviewAgent()` — takes a PR URL, analyzes the PR changes, outputs structured review comments                                                                                                                                                                        |
 | `src/agents/issue-refiner/issue-refiner.ts`                 | `runIssueRefinerAgent()` — takes an issue URL, analyzes the issue, adds refinement questions to the issue body                                                                                                                                                            |
-| `src/docker-sandbox-sandbox.ts`                             | `DockerSandboxSandbox` class extending `BaseSandbox` — runs commands via the `sbx` CLI                                                                                                                                                                                    |
+| `src/docker-sandbox-sandbox.ts`                             | `DockerSandboxSandbox` class extending `BaseSandbox` — runs commands via the `sbx` CLI; also `setSecret()` for sandbox-scoped secrets (`sbx secret set --sandbox`)                                                                                                        |
 | `src/utils.ts`                                              | Small helpers: chunk sizes, shell quoting, `formatCode()`, `installDependencies()`                                                                                                                                                                                        |
 | `src/git.ts`                                                | Git helpers: `getGitDiff()` (stages all changes, returns staged diff), `getGitDiffOrEmpty()`, `getPrDiff()`, `createPullRequest()`, `updatePrDescription()`                                                                                                               |
 | `src/git.test.ts`                                           | Unit tests for `getGitDiff` and `getGitDiffOrEmpty`                                                                                                                                                                                                                       |
@@ -52,6 +52,32 @@ This is a TypeScript project (`ai-factory-ts`) that provides a Docker-based sand
 Network access from the sandboxes is whitelisted in `config.yaml` via the `sandbox.networkUrls` list (`host:port` entries). Any domain a sandbox needs to reach must be added there — currently `docs.langchain.com:443`, `api.commandcode.ai:443`, `data-star.dev:443`. The list is loaded by `getSandboxNetworkUrls()` in `src/config.ts` and passed to the Docker sandbox as its network access policy.
 
 Sandboxes can only reach the whitelisted domains listed above. If you see an `Approval required for ...` message in the response body, that means the URL is not whitelisted — rethink how to obtain that data (e.g. use the provided docs or add an npm dependency) instead of retrying the download.
+
+### Sandbox-scoped secrets
+
+`DockerSandboxSandbox.setSecret()` stores a secret scoped to **one sandbox** via [`sbx secret set --sandbox <id>`](https://docs.docker.com/reference/cli/sbx/secret/set/):
+
+```ts
+const sandbox = await DockerSandboxSandbox.create({ kit: await getSandboxKit() });
+// Service secret (github, anthropic, openai, ...) resolved by the sandbox proxy.
+await sandbox.setSecret({ service: 'github', value: process.env.GITHUB_TOKEN! });
+// Registry pull credentials, injected into this sandbox only.
+await sandbox.setSecret({ registry: 'ghcr.io', username: 'user', value: 'token' });
+
+// Or up-front, applied right after creation:
+const sandboxWithSecrets = await DockerSandboxSandbox.create({
+  kit: await getSandboxKit(),
+  secrets: [{ service: 'github', value: process.env.GITHUB_TOKEN! }],
+});
+```
+
+- **Service secrets** (`service`) are resolved by the sandbox proxy on outbound requests — the value never enters the sandbox filesystem. Without `--sandbox` they apply globally to every sandbox, so `--sandbox <id>` is what limits the secret to a single sandbox.
+- **Registry credentials** (`registry`, optional `username`) are injected into the specified sandbox only, and are passed with `--password-stdin`.
+- **The value is never passed as a command-line argument** — `setSecret()` pipes it through `sbx`'s standard input (this also avoids `--token`, which the CLI docs warn is visible in shell history/process listings). `sbx secret set` reads the value from stdin when no `--token` is given.
+- The command always runs with `--no-input`, so it fails instead of prompting.
+- `service` and `registry` are mutually exclusive; `username` requires `registry`. A closed sandbox throws before running `sbx`.
+- Set secrets **after** the sandbox is created and before running the agent (secret scope is per sandbox id). Local service secrets take effect in running sandboxes.
+- Inspect with `sbx secret ls --sandbox <id> --json`; remove with `sbx secret rm <service> --sandbox <id> -f`. The docs don't state that secrets are cleaned up when a sandbox is deleted, so remove them explicitly once the sandbox is gone.
 
 ### Datastar
 

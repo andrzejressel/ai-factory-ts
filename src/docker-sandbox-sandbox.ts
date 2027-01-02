@@ -15,6 +15,26 @@ import { join } from 'node:path';
 import { uuidv7 } from 'uuidv7';
 import { DOWNLOAD_CHUNK_BYTES, shQuote, UPLOAD_CHUNK_CHARS } from './utils.ts';
 
+export interface SandboxSecretOptions {
+  /**
+   * Service secret name, e.g. `github`, `anthropic`, `openai`.
+   * Mutually exclusive with `registry`.
+   */
+  service?: string;
+  /**
+   * Container registry hostname to store pull credentials for (e.g. `ghcr.io`).
+   * Mutually exclusive with `service`.
+   */
+  registry?: string;
+  /** Registry username. Only valid together with `registry`; omit for token-only auth. */
+  username?: string;
+  /**
+   * Secret value. It is piped through `sbx`'s standard input instead of being
+   * passed as an argument so it never shows up in the host process list.
+   */
+  value: string;
+}
+
 export class DockerSandboxSandbox extends BaseSandbox {
   readonly id: string;
   #isRunning: boolean;
@@ -28,6 +48,11 @@ export class DockerSandboxSandbox extends BaseSandbox {
   static async create(options?: {
     kit?: string;
     allowedNetworks?: string[];
+    /**
+     * Secrets to store scoped to the newly created sandbox (applied right after
+     * creation, before any command runs in it).
+     */
+    secrets?: SandboxSecretOptions[];
   }): Promise<DockerSandboxSandbox> {
     const id = uuidv7();
     const args = ['create', 'sbx/shell', '--no-input', '--debug', '--name', id];
@@ -68,9 +93,14 @@ export class DockerSandboxSandbox extends BaseSandbox {
         }
       }
 
+      // Store sandbox-scoped secrets after creation.
+      for (const secret of options?.secrets ?? []) {
+        await sandbox.setSecret(secret);
+      }
+
       return sandbox;
     } catch (error) {
-      // Avoid leaving a sandbox behind if policy configuration fails.
+      // Avoid leaving a sandbox behind if policy/secret configuration fails.
       await sandbox.close();
       throw error;
     }
@@ -96,6 +126,65 @@ export class DockerSandboxSandbox extends BaseSandbox {
 
   get isRunning(): boolean {
     return this.#isRunning;
+  }
+
+  /**
+   * Stores a secret scoped to this sandbox only (`sbx secret set --sandbox <id>`).
+   *
+   * Service secrets (e.g. `github`, `anthropic`) are resolved by the sandbox proxy
+   * on outbound requests — the value never enters the sandbox filesystem. Registry
+   * credentials (`registry`) are used for registry logins inside this sandbox only.
+   *
+   * The secret value is written to `sbx`'s standard input (`--password-stdin` for
+   * registry credentials) so it is not exposed as a command-line argument.
+   *
+   * @see https://docs.docker.com/reference/cli/sbx/secret/set/
+   */
+  async setSecret(options: SandboxSecretOptions): Promise<void> {
+    if (!this.#isRunning) {
+      throw new Error(`Sandbox with id ${this.id} is already closed.`);
+    }
+    if (!options.service && !options.registry) {
+      throw new Error('Either service or registry must be provided to set a secret.');
+    }
+    if (options.service && options.registry) {
+      throw new Error('Only one of service or registry may be provided to set a secret.');
+    }
+    if (options.username && !options.registry) {
+      throw new Error('username can only be used together with registry.');
+    }
+
+    const args = ['secret', 'set'];
+    if (options.service) {
+      // `sbx secret set [SERVICE] [flags]` — the service name is positional.
+      args.push(options.service);
+    }
+    args.push('--no-input', '--sandbox', this.id);
+    if (options.registry) {
+      args.push('--registry', options.registry, '--password-stdin');
+      if (options.username) {
+        args.push('--username', options.username);
+      }
+    }
+
+    const process = spawn('sbx', args);
+    const chunks: Buffer[] = [];
+    process.stdout.on('data', (chunk) => chunks.push(chunk));
+    process.stderr.on('data', (chunk) => chunks.push(chunk));
+
+    // Feed the secret through stdin; the CLI reads the value from there.
+    process.stdin.on('error', () => {
+      // ignore EPIPE if the CLI exits before reading all of stdin
+    });
+    process.stdin.end(options.value);
+
+    const [code] = await once(process, 'exit');
+    if (code !== 0) {
+      const output = Buffer.concat(chunks).toString();
+      throw new Error(
+        `Failed to set secret for sandbox with id ${this.id}. Exit code: ${code}. Output: ${output}`
+      );
+    }
   }
 
   private async runCommandInSandbox(args: string[]): Promise<ExecuteResponse> {

@@ -10,10 +10,13 @@ queue_rules:
       body: pr-body
 
 merge_protections:
-  - name: automatic merge for main when CI passes
+  # The only merge protection: a pull request merges once @andrzejressel
+  # approved it. CI and the rest of the merge requirements are enforced by the
+  # GitHub branch protection on main, not here.
+  - name: require approval from @andrzejressel
     if:
       - base=main
     success_conditions:
-      - or:
-          - label=ready-to-merge
-          - label=dependencies
+      # `approved-reviews-by` (not `#approved-reviews-by>=1`) so that only his
+      # approval counts, not any reviewer's — or a bot's.
+      - approved-reviews-by=andrzejressel

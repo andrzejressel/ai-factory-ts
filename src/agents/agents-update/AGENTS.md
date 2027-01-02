@@ -6,7 +6,7 @@ The **AGENTS.md Update Agent** is a headless coding agent that reviews the codeb
 
 ## Entry point
 
-- `src/agents/agents-update/index.ts` — main entry point (exports and runs `main()`).
+- `src/agents/agents-update/agents-update.ts` — exports `runAgentsUpdateAgent()`. It is invoked from the web server (`src/agents/web-server/index.ts`), which is the only entry point of the project.
 
 ## What it does
 

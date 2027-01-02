@@ -6,8 +6,7 @@ The **PR Agent** (`runPrAgent`) executes a user-provided command on a GitHub pul
 
 ## Entry points
 
-- `src/agents/pr-agent/index.ts` — CLI entry point. Prompts for (or accepts CLI args of) a PR URL and a command, then calls `runPrAgent`.
-- `src/agents/pr-agent/pr-agent.ts` — core logic exporting `runPrAgent(prUrl, command)`.
+- `src/agents/pr-agent/pr-agent.ts` — core logic exporting `runPrAgent(prUrl, command)`. It is invoked from the web server (`src/agents/web-server/index.ts`), which is the only entry point of the project.
 
 ## What it does
 
@@ -44,7 +43,6 @@ The **PR Agent** (`runPrAgent`) executes a user-provided command on a GitHub pul
 - `octokit` — GitHub API client for fetching PR details
 - `langchain` — `createAgent`, `toolStrategy`
 - `zod` — structured output schema
-- `inquirer` — interactive CLI prompt (in `index.ts`)
 - `src/docker-sandbox-sandbox.ts` — `DockerSandboxSandbox`
 - `src/git.ts` — `getGitDiff`, `getPrDiff`
 - `src/github.ts` — `getFileFromRepo`
@@ -58,4 +56,3 @@ The **PR Agent** (`runPrAgent`) executes a user-provided command on a GitHub pul
 
 - The agent is instrumented with LangSmith via `traceAgent` for both the deep agent stream and the commit-information generation.
 - Runs `npm ci` after cloning/pulling the repository to ensure dependencies are installed before the agent runs.
-- The entry point (`index.ts`) accepts the PR URL and command as CLI arguments (`process.argv[2]`, `process.argv[3]`) or prompts interactively via Inquirer if not provided.
